@@ -599,15 +599,18 @@ class SupabaseClient:
     # Leave operations
     @log_query_time
     def create_leave_request(self, teacher_id: str, start_date: str,
-                            end_date: str, reason: str) -> str:
+                            end_date: str, reason: str, schedule_id: str = None) -> str:
         """Create new leave request"""
         client = self._get_client()
-        result = client.table("leave_requests").insert({
+        data = {
             "teacher_id": teacher_id,
             "start_date": start_date,
             "end_date": end_date,
             "reason": reason
-        }).execute()
+        }
+        if schedule_id:
+            data["schedule_id"] = schedule_id
+        result = client.table("leave_requests").insert(data).execute()
         return result.data[0]["id"]
 
     @log_query_time
@@ -623,13 +626,46 @@ class SupabaseClient:
 
     @log_query_time
     def get_all_leaves(self, status: str = None) -> List[dict]:
-        """Get all leave requests"""
+        """Get all leave requests (admin) with teacher info"""
         client = self._get_client()
-        query = client.table("leave_requests").select("id,teacher_id,start_date,end_date,reason,status,approved_by")
+        
+        # Get all leave requests
+        query = client.table("leave_requests").select("""
+            id,
+            teacher_id,
+            start_date,
+            end_date,
+            reason,
+            status,
+            approved_by,
+            schedule_id,
+            created_at
+        """)
         if status:
             query = query.eq("status", status)
         result = query.execute()
-        return result.data
+        
+        leaves = result.data or []
+        if not leaves:
+            return []
+        
+        # Collect unique teacher_ids
+        teacher_ids = list(set(leave["teacher_id"] for leave in leaves if leave.get("teacher_id")))
+        
+        # Fetch user info for all teachers in one query
+        users_data = {}
+        if teacher_ids:
+            users_result = client.table("users").select("id, name, nip, email").in_("id", teacher_ids).execute()
+            users_data = {u["id"]: u for u in (users_result.data or [])}
+        
+        # Merge user info into leaves
+        for leave in leaves:
+            user = users_data.get(leave["teacher_id"], {})
+            leave["teacher_name"] = user.get("name")
+            leave["teacher_nip"] = user.get("nip")
+            leave["teacher_email"] = user.get("email")
+        
+        return leaves
 
     @log_query_time
     def update_leave_status(self, leave_id: str, status: str,
