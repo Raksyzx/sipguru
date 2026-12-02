@@ -1087,10 +1087,11 @@ class SupabaseClient:
     @log_query_time
     def create_qr_token(self, schedule_id: str, room_id: str, grade_id: str,
                        subject_id: str, teacher_id: str, token: str, expires_at: str,
-                       token_type: str = 'entry', state: str = 'scheduled') -> str:
+                       token_type: str = 'entry', state: str = 'scheduled',
+                       short_id: str | None = None) -> str:
         """Create new QR token"""
         client = self._get_client()
-        result = client.table("qr_tokens").insert({
+        insert_data = {
             "schedule_id": schedule_id,
             "room_id": room_id,
             "grade_id": grade_id,
@@ -1100,8 +1101,18 @@ class SupabaseClient:
             "expires_at": expires_at,
             "token_type": token_type,
             "state": state
-        }).execute()
+        }
+        if short_id:
+            insert_data["short_id"] = short_id
+        result = client.table("qr_tokens").insert(insert_data).execute()
         return result.data[0]["id"]
+
+    @log_query_time
+    def get_qr_token_by_short_id(self, short_id: str) -> Optional[dict]:
+        """Get QR token by short_id lookup"""
+        client = self._get_client()
+        result = client.table("qr_tokens").select("id,schedule_id,room_id,grade_id,subject_id,teacher_id,token,expires_at,token_type,state,is_active").eq("short_id", short_id).eq("is_active", True).execute()
+        return result.data[0] if result.data else None
 
     @log_query_time
     def update_qr_token_state(self, token: str, state: str, scanned_at: str = None) -> bool:

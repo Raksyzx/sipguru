@@ -534,7 +534,8 @@ const AdminDashboard = () => {
   const generateQR = async (scheduleId: string) => {
     setGeneratingId(scheduleId);
     try {
-      const res = await api.post("/qr/generate", { schedule_id: scheduleId });
+      // Use new /qr/generate/lookup endpoint for short token (~50 chars)
+      const res = await api.post("/qr/generate/lookup", { schedule_id: scheduleId });
       setQrToken(res.data.token);
       const schedule = gradeSchedules.find((x) => x.id === scheduleId);
       if (schedule) {
@@ -544,7 +545,7 @@ const AdminDashboard = () => {
       }
       setCopied(false);
       setQrModalOpen(true);
-      showToast("QR token berhasil digenerate!", "success");
+      showToast("QR token berhasil digenerate (token pendek, scan lebih cepat)!", "success");
     } catch (err: any) {
       const errorMsg = err?.response?.data?.detail || "Gagal generate QR token";
       showToast(errorMsg, "error");
@@ -3033,7 +3034,14 @@ const AdminDashboard = () => {
                     </div>
 
                     <div className="bg-white dark:bg-stone-800 rounded-xl p-6 mb-4 flex items-center justify-center">
-                      <QRCodeSVG value={qrToken} size={180} level="M" includeMargin={true} />
+                      <QRCodeSVG
+                        value={qrToken}
+                        size={240}
+                        level="L"
+                        includeMargin={true}
+                        fgColor="#059669"
+                        bgColor="#ffffff"
+                      />
                     </div>
 
                     <div className="bg-gray-50 dark:bg-white/10 rounded-xl p-3 mb-4 text-center">

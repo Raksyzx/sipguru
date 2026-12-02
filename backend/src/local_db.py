@@ -54,16 +54,25 @@ class LocalDBClient:
             CREATE TABLE IF NOT EXISTS qr_tokens (
                 id TEXT PRIMARY KEY,
                 schedule_id TEXT NOT NULL,
+                room_id TEXT NOT NULL,
+                grade_id TEXT NOT NULL,
+                subject_id TEXT NOT NULL,
+                teacher_id TEXT NOT NULL,
                 token TEXT UNIQUE NOT NULL,
+                short_id TEXT,
                 expires_at TEXT NOT NULL,
+                is_active INTEGER DEFAULT 1,
                 is_used INTEGER DEFAULT 0,
                 used_at TEXT,
+                scanned_at TEXT,
                 token_type TEXT DEFAULT 'entry',
                 state TEXT DEFAULT 'scheduled',
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (schedule_id) REFERENCES schedules(id)
             )
         """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_qr_tokens_short_id ON qr_tokens(short_id)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_qr_tokens_token ON qr_tokens(token)")
         
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS schedules (
@@ -1261,15 +1270,16 @@ class LocalDBClient:
     # QR Token operations
     def create_qr_token(self, schedule_id: str, room_id: str, grade_id: str,
                         subject_id: str, teacher_id: str, token: str, expires_at: str,
-                        token_type: str = 'entry', state: str = 'scheduled') -> str:
+                        token_type: str = 'entry', state: str = 'scheduled',
+                        short_id: str | None = None) -> str:
         """Create QR token record"""
         qr_id = self._generate_id()
         conn = self._get_connection()
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO qr_tokens (id, schedule_id, room_id, grade_id, subject_id, teacher_id, token, expires_at, token_type, state)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (qr_id, schedule_id, room_id, grade_id, subject_id, teacher_id, token, expires_at, token_type, state))
+            INSERT INTO qr_tokens (id, schedule_id, room_id, grade_id, subject_id, teacher_id, token, short_id, expires_at, token_type, state)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (qr_id, schedule_id, room_id, grade_id, subject_id, teacher_id, token, short_id, expires_at, token_type, state))
         conn.commit()
         conn.close()
         return qr_id
@@ -1279,6 +1289,15 @@ class LocalDBClient:
         conn = self._get_connection()
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM qr_tokens WHERE token = ? AND is_active = 1", (token,))
+        row = cursor.fetchone()
+        conn.close()
+        return dict(row) if row else None
+
+    def get_qr_token_by_short_id(self, short_id: str) -> Optional[Dict]:
+        """Get QR token by short_id lookup"""
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM qr_tokens WHERE short_id = ? AND is_active = 1", (short_id,))
         row = cursor.fetchone()
         conn.close()
         return dict(row) if row else None
