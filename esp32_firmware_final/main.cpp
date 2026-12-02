@@ -449,6 +449,7 @@ bool fetchAutoToken(const String& scheduleId, const String& type) {
     return false;
   }
   
+  // Use /api/qr/esp32/token endpoint for short token (~50 chars) - no auth required
   String endpoint = "/api/qr/esp32/token";
   String body = "{\"schedule_id\":\"" + scheduleId + "\",\"room_code\":\"" + ROOM_CODE + "\",\"token_type\":\"" + type + "\"}";
   
@@ -461,7 +462,7 @@ bool fetchAutoToken(const String& scheduleId, const String& type) {
     return false;
   }
   
-  StaticJsonDocument<512> doc;
+  StaticJsonDocument<1024> doc;
   DeserializationError err = deserializeJson(doc, response);
   
   if (err) {
@@ -473,11 +474,12 @@ bool fetchAutoToken(const String& scheduleId, const String& type) {
   const char* token = doc["token"];
   if (token && strlen(token) > 0) {
     currentQRToken = String(token);
-    qrTokenType = doc["token_type"] | "entry";
+    qrTokenType = type;  // Keep track of entry/exit locally
     hasValidToken = true;
     tokenGeneratedAt = millis();
     qrCountdown = QR_DISPLAY_TIME / 1000;
-    Serial.printf("Token received (%s): %s...\n", qrTokenType.c_str(), currentQRToken.substring(0, 16).c_str());
+    int tokenLen = doc["token_length"] | currentQRToken.length();
+    Serial.printf("Token received (%s, %d chars): %s...\n", qrTokenType.c_str(), tokenLen, currentQRToken.substring(0, 16).c_str());
     return true;
   }
   

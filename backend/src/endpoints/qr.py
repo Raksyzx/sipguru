@@ -33,7 +33,10 @@ class ValidateQRRequest(BaseModel):
 
 @router.post("/esp32/token")
 async def generate_esp32_token(data: ESP32TokenRequest):
-    """Generate QR token for ESP32 device (no auth required - device trusts backend)"""
+    """Generate SHORT QR token for ESP32 device (no auth required - device trusts backend)"""
+    from src.auth import generate_qr_lookup_id
+    from datetime import datetime, timedelta
+    
     # Validate schedule exists
     schedule = db.get_grade_schedule(data.schedule_id)
     if not schedule:
@@ -44,37 +47,44 @@ async def generate_esp32_token(data: ESP32TokenRequest):
     if not room or room["id"] != schedule.get("room_id"):
         raise HTTPException(status_code=400, detail="Room code mismatch")
     
-    # Generate token
-    from datetime import datetime, timedelta
+    room_id = schedule.get("room_id")
+    if not room_id:
+        raise HTTPException(status_code=400, detail="Schedule must have a room")
+    
+    # Generate SHORT token (~50 chars) for fast QR scanning
     expiry = settings.QR_EXPIRY_SECONDS
-    token = generate_hmac_token(
-        room_id=schedule["room_id"],
+    token = generate_qr_lookup_id(
+        room_id=room_id,
         schedule_id=data.schedule_id,
-        subject_id=schedule.get("subject_id"),
-        teacher_id=schedule.get("teacher_id"),
-        grade_id=schedule.get("grade_id"),
-        expiry_seconds=expiry,
-        secret=settings.JWT_SECRET
+        expiry_seconds=expiry
     )
+    
+    # Extract short_id from token (second part)
+    short_id = token.split(":")[1]
     
     expires_at = (datetime.now() + timedelta(seconds=expiry)).isoformat()
     
-    # Store in qr_tokens table
+    # Store in qr_tokens table with short_id for fast lookup
     qr_id = db.create_qr_token(
         schedule_id=data.schedule_id,
-        room_id=schedule["room_id"],
+        room_id=room_id,
         grade_id=schedule["grade_id"],
         subject_id=schedule["subject_id"],
         teacher_id=schedule["teacher_id"],
         token=token,
+        short_id=short_id,
         expires_at=expires_at,
+        token_type=data.token_type
     )
     
     return {
         "token": token,
+        "token_length": len(token),
         "expires_at": expires_at,
         "schedule_id": data.schedule_id,
-        "token_type": data.token_type
+        "token_type": data.token_type,
+        "qr_version_estimate": 5,
+        "message": "Short QR token generated (optimized for fast scanning)"
     }
 
 

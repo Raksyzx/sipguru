@@ -8,7 +8,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from src.auth import verify_hmac_token
+from src.auth import verify_hmac_token, verify_qr_lookup_token
 from src.attendance_history import session_context
 from src.config import settings
 from src.deps import get_current_user
@@ -148,17 +148,39 @@ async def submit_attendance(
     now = datetime.now()
     reasons: list[str] = []
     token_type = "entry"  # Default to entry
-    
-    # Layer 1: QR token
-    token_data = verify_hmac_token(data.qr_token, settings.JWT_SECRET)
-    if not token_data:
-        reasons.append("QR token tidak valid atau kedaluwarsa")
-    elif token_data.get("room_id") != data.room_id:
-        reasons.append("QR token bukan untuk ruangan ini")
-
-    # Layer 1b: If QR is bound to schedule, validate teacher matches the schedule's teacher
     schedule_id: str | None = None
-    if token_data and token_data.get("schedule_id"):
+    
+    # Layer 1: QR token validation - try lookup token first, then fallback to HMAC
+    token_data = verify_qr_lookup_token(data.qr_token, settings.JWT_SECRET)
+    is_lookup_token = False
+    qr_token_data = None
+    
+    if token_data and token_data.get("valid"):
+        # Short lookup token validated
+        is_lookup_token = True
+        # Lookup full record from database using short_id
+        qr_token_data = db.get_qr_token_by_short_id(token_data["lookup_id"])
+        if not qr_token_data:
+            reasons.append("QR token tidak ditemukan di database")
+        elif qr_token_data.get("room_id") != data.room_id:
+            reasons.append("QR token bukan untuk ruangan ini")
+        else:
+            # Extract schedule_id and teacher_id from QR record
+            schedule_id = qr_token_data.get("schedule_id")
+            token_type = qr_token_data.get("token_type", "entry")
+            # Validate teacher matches the schedule's teacher
+            if qr_token_data["teacher_id"] != teacher_id:
+                reasons.append("QR token ini tidak untuk guru Anda")
+    else:
+        # Fallback to legacy HMAC token
+        token_data = verify_hmac_token(data.qr_token, settings.JWT_SECRET)
+        if not token_data:
+            reasons.append("QR token tidak valid atau kedaluwarsa")
+        elif token_data.get("room_id") != data.room_id:
+            reasons.append("QR token bukan untuk ruangan ini")
+
+    # Layer 1b: If QR is bound to schedule (HMAC only), validate teacher matches
+    if token_data and not is_lookup_token and token_data.get("schedule_id"):
         qr_token_data = db.get_qr_token(data.qr_token)
         if qr_token_data:
             # Check teacher matches
