@@ -446,8 +446,8 @@ const TeacherDashboard = () => {
         )}
 
         <section aria-labelledby="teaching-sessions-heading" className="glass-card-light space-y-3 p-4 sm:p-5">
-          <h3 id="teaching-sessions-heading" className="text-base font-semibold text-gray-900 dark:text-white sm:text-lg">Sesi Mengajar</h3>
-          {sessionsLoading && <p role="status" className="text-sm text-gray-600 dark:text-gray-300">Memuat sesi mengajar…</p>}
+          <h3 id="teaching-sessions-heading" className="text-base font-semibold text-gray-900 dark:text-white sm:text-lg">Jadwal Berjalan</h3>
+          {sessionsLoading && <p role="status" className="text-sm text-gray-600 dark:text-gray-300">Memuat…</p>}
           {sessionsError && (
             <div role="alert" className="text-sm text-red-700 dark:text-red-300">
               <p>{sessionsError}</p>
@@ -455,7 +455,7 @@ const TeacherDashboard = () => {
             </div>
           )}
           {!sessionsLoading && !sessionsError && teachingSessions.length === 0 && (
-            <p className="text-sm text-gray-600 dark:text-gray-300">Belum ada sesi mengajar. Scan masuk untuk memulai.</p>
+            <p className="text-sm text-gray-600 dark:text-gray-300">Tidak ada jadwal berjalan saat ini.</p>
           )}
           {teachingSessions.map(session => (
             <TeachingSessionRow key={session.attendance_log_id} session={session} now={sessionNow} busy={checkoutLoading !== null} onCheckout={handleCheckout} />
