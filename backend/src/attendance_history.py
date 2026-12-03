@@ -52,8 +52,10 @@ def session_context(db, schedule_id, token_type, lateness_minutes=0):
     subject = db.get_subject(schedule["subject_id"]) or {}
     jurusan_id = grade.get("jurusan_id") or subject.get("jurusan_id")
     jurusan = db.get_jurusan(jurusan_id) if jurusan_id else None
+    room = db.get_room(schedule["room_id"]) if schedule.get("room_id") else None
     return {
         "schedule_id": schedule_id,
+        "room_name": (room or {}).get("name"),
         "grade_id": schedule["grade_id"],
         "grade_name": grade.get("name"),
         "subject_id": schedule["subject_id"],
@@ -69,6 +71,9 @@ def session_context(db, schedule_id, token_type, lateness_minutes=0):
 
 
 def enrich_record(record):
+    # A flattened server-side record can safely pass through enrichment again.
+    if "attendance_context" not in record and "schedule_id" in record:
+        return record
     context = record.pop("attendance_context", None) or {}
     if isinstance(context, str):
         try:
@@ -84,6 +89,7 @@ def enrich_record(record):
     record["lateness_minutes"] = context.get("lateness_minutes", record.get("lateness_minutes")) or 0
     record["start_time"] = context.get("start_time")
     record["end_time"] = context.get("end_time")
+    record["room_name"] = context.get("room_name") or record.get("room_name") or ""
     # Reports never need the QR credential or device fingerprint.
     for field in ("qr_token", "device_fingerprint", "admin_remarks"):
         record.pop(field, None)
@@ -97,6 +103,14 @@ def filter_categories(records, jurusan_id=None, grade_id=None, subject_id=None):
     )]
 
 
+def teaching_minutes(record):
+    value = record.get("teaching_duration_minutes")
+    if (record.get("status") in ("on_time", "late") and record.get("token_type") == "entry"
+            and record.get("checkout_time") and isinstance(value, int) and value >= 0):
+        return value
+    return 0
+
+
 def summarize(records):
     total = len(records)
     on_time = sum(record["status"] == "on_time" for record in records)
@@ -107,6 +121,7 @@ def summarize(records):
         "attendance_rate": round(on_time / max(total, 1) * 100, 2),
         "avg_lateness_minutes": round(lateness / max(late, 1), 1),
         "unique_teachers": len({record["teacher_id"] for record in records}),
+        "total_teaching_minutes": sum(teaching_minutes(record) for record in records),
     }
 
 
@@ -118,6 +133,7 @@ def build_history(records, filter_type, year, month, day=None, week=None):
         date_str = attendance_time(record["created_at"]).date().isoformat()
         daily = days.setdefault(date_str, {
             "date": date_str, "teachers": [], "day_total": 0, "day_on_time": 0, "day_late": 0,
+            "total_teaching_minutes": 0,
         })
         key = (date_str, record["teacher_id"], record.get("jurusan_id"), record.get("grade_id"), record.get("subject_id"))
         if key not in groups:
@@ -125,9 +141,12 @@ def build_history(records, filter_type, year, month, day=None, week=None):
                 "teacher_id": record["teacher_id"], "teacher_name": record.get("teacher_name", ""),
                 "nip": record.get("nip", ""), **{field: record.get(field) for field in CATEGORY_FIELDS},
                 "total": 0, "on_time": 0, "late": 0, "avg_lateness": 0,
+                "total_teaching_minutes": 0,
             }
             daily["teachers"].append(groups[key])
         group = groups[key]
+        group["total_teaching_minutes"] += teaching_minutes(record)
+        daily["total_teaching_minutes"] += teaching_minutes(record)
         group["total"] += 1
         daily["day_total"] += 1
         if record["status"] == "on_time":
@@ -167,6 +186,8 @@ def build_sessions(records):
             "room_name": record.get("room_name", ""),
             "start_time": record.get("start_time"),
             "end_time": record.get("end_time"),
+            "checkout_time": record.get("checkout_time"),
+            "teaching_duration_minutes": record.get("teaching_duration_minutes"),
             "status": record["status"],
             "lateness_minutes": record.get("lateness_minutes") or 0,
         })

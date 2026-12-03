@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Download, FileSpreadsheet, FileText, FileOutput, Filter, Loader2, ArrowLeft } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import api from "../lib/api";
+import { formatHistoryCheckoutTime, formatHistoryTeachingDuration } from "../lib/attendanceHistory";
 
 interface AttendanceRecord {
   id: string;
@@ -14,6 +15,8 @@ interface AttendanceRecord {
   status: string;
   lateness_minutes: number;
   created_at: string;
+  checkout_time?: string | null;
+  teaching_duration_minutes?: number | null;
 }
 
 interface ReportSummary {
@@ -318,6 +321,8 @@ const ReportsPage = () => {
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Ruangan</th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Telat (mnt)</th>
+                    <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Keluar (WIB)</th>
+                    <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Durasi Mengajar</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -339,6 +344,12 @@ const ReportsPage = () => {
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
                         {record.lateness_minutes || "-"}
+                      </td>
+                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
+                        {formatHistoryCheckoutTime(record.checkout_time)}
+                      </td>
+                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
+                        {formatHistoryTeachingDuration(record)}
                       </td>
                     </tr>
                   ))}

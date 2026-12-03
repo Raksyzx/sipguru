@@ -249,6 +249,12 @@ class LocalDBClient:
         columns = {row[1] for row in cursor.execute("PRAGMA table_info(attendance_logs)")}
         if "attendance_context" not in columns:
             cursor.execute("ALTER TABLE attendance_logs ADD COLUMN attendance_context TEXT")
+        if "checkout_time" not in columns:
+            cursor.execute("ALTER TABLE attendance_logs ADD COLUMN checkout_time TEXT")
+        if "teaching_duration_minutes" not in columns:
+            cursor.execute("ALTER TABLE attendance_logs ADD COLUMN teaching_duration_minutes INTEGER")
+        cursor.execute("""CREATE INDEX IF NOT EXISTS idx_attendance_checkout
+                          ON attendance_logs(teacher_id, created_at) WHERE checkout_time IS NULL""")
 
         # Create indexes
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)")
@@ -616,9 +622,10 @@ class LocalDBClient:
         cursor.execute("""
             SELECT status, COUNT(*) as count 
             FROM attendance_logs 
-            WHERE strftime('%Y-%m-%d', created_at) = ?
+            WHERE julianday(created_at) >= julianday(?)
+              AND julianday(created_at) < julianday(?)
             GROUP BY status
-        """, (date_str,))
+        """, period_bounds(date_str, date_str))
         rows = cursor.fetchall()
         conn.close()
         
@@ -704,6 +711,51 @@ class LocalDBClient:
         records = self.get_attendance_logs_by_period(start, end, teacher_id, jurusan_id, grade_id, subject_id)
         return build_history(records, filter_type, year, month, day, week)
     
+    def get_teaching_session_logs(self, teacher_id: str, date_str: str) -> List[dict]:
+        """Include overdue open entries across months and today's receipts."""
+        start, end = period_bounds(date_str, date_str)
+        conn = self._get_connection()
+        try:
+            rows = conn.execute("""
+                SELECT al.*, r.name AS room_name FROM attendance_logs al
+                LEFT JOIN rooms r ON al.room_id = r.id
+                WHERE al.teacher_id = ? AND al.status IN ('on_time', 'late')
+                  AND (al.checkout_time IS NULL
+                    OR (julianday(al.created_at) >= julianday(?) AND julianday(al.created_at) < julianday(?))
+                    OR (julianday(al.checkout_time) >= julianday(?) AND julianday(al.checkout_time) < julianday(?)))
+                ORDER BY al.created_at, al.id
+            """, (teacher_id, start, end, start, end)).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            conn.close()
+
+    def get_attendance_log(self, log_id: str) -> Optional[dict]:
+        """Get single attendance log by ID."""
+        conn = self._get_connection()
+        conn.row_factory = sqlite3.Row
+        try:
+            cursor = conn.execute("SELECT * FROM attendance_logs WHERE id = ?", (log_id,))
+            row = cursor.fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def update_attendance_checkout(
+        self, log_id: str, teacher_id: str, checkout_time: str, teaching_duration_minutes: int
+    ) -> bool:
+        """Atomic compare-and-set update for checkout."""
+        conn = self._get_connection()
+        try:
+            cursor = conn.execute("""
+                UPDATE attendance_logs
+                SET checkout_time = ?, teaching_duration_minutes = ?
+                WHERE id = ? AND teacher_id = ? AND checkout_time IS NULL
+            """, (checkout_time, teaching_duration_minutes, log_id, teacher_id))
+            conn.commit()
+            return cursor.rowcount > 0
+        finally:
+            conn.close()
+
     def get_teacher_summary(
         self,
         teacher_id: str,

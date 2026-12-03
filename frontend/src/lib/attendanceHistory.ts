@@ -44,6 +44,8 @@ export interface AttendanceSession {
   room_name?: string | null;
   start_time?: string | null;
   end_time?: string | null;
+  checkout_time?: string | null;
+  teaching_duration_minutes?: number | null;
   status: string;
   lateness_minutes: number;
 }
@@ -66,6 +68,24 @@ export interface AttendanceSessionsResponse {
     late: number;
     attendance_rate: number;
   };
+}
+
+export function formatHistoryCheckoutTime(value?: string | null): string {
+  if (!value) return "-";
+  const timestamp = new Date(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(value) ? value : `${value}Z`);
+  if (Number.isNaN(timestamp.getTime())) return "-";
+  return timestamp.toLocaleTimeString("en-GB", {
+    timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false,
+  });
+}
+
+export function formatHistoryTeachingDuration(session: {
+  checkout_time?: string | null;
+  teaching_duration_minutes?: number | null;
+}): string {
+  const minutes = session.teaching_duration_minutes;
+  return session.checkout_time && minutes != null && Number.isFinite(minutes) && minutes >= 0
+    ? `${minutes} mnt` : "-";
 }
 
 export function getHistoryMonthDays(year: number, month: number): number {

@@ -2,6 +2,9 @@
 
 import json
 from datetime import datetime
+
+from src.attendance_history import WIB
+from src.teaching_sessions import teaching_session
 from math import atan2, cos, radians, sin, sqrt
 from typing import Optional
 
@@ -279,15 +282,80 @@ async def submit_attendance(
 @router.get("/today")
 async def today_attendance(auth_user: dict = Depends(get_current_user)):
     """Check if teacher already submitted attendance today."""
-    from datetime import date
-
-    today = date.today().isoformat()
+    today = datetime.now(WIB).date().isoformat()
     stats = db.get_daily_attendance_stats(today)
-    history = db.get_attendance_by_teacher_and_month(
-        auth_user["user_id"], date.today().year, date.today().month
-    )
-    todays = [h for h in history if str(h.get("created_at", ""))[:10] == today]
+    todays = db.get_attendance_logs_by_period(today, today, auth_user["user_id"])
     return {"date": today, "submitted": len(todays) > 0, "logs": todays, "stats": stats}
+
+
+class CheckoutRequest(BaseModel):
+    attendance_log_id: str
+    schedule_id: Optional[str] = None
+
+
+@router.post("/checkout")
+async def checkout_teaching_session(
+    data: CheckoutRequest,
+    auth_user: dict = Depends(get_current_user),
+):
+    """Persist one authoritative checkout; retries return the first receipt."""
+    now = datetime.now(WIB)
+    teacher_id = auth_user["user_id"]
+    log = db.get_attendance_log(data.attendance_log_id)
+    if not log:
+        raise HTTPException(404, "Log tidak ditemukan")
+    if log.get("teacher_id") != teacher_id:
+        raise HTTPException(403, "Bukan pemilik log")
+    try:
+        session = teaching_session(log, now)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise HTTPException(400, "Snapshot presensi tidak valid untuk checkout") from exc
+    if data.schedule_id is not None and data.schedule_id != session["schedule_id"]:
+        raise HTTPException(400, "Jadwal tidak cocok dengan presensi masuk")
+    if session["checkout_time"] is None:
+        if not session["can_checkout"]:
+            raise HTTPException(400, "Checkout belum tersedia; mulai 10 menit sebelum jadwal berakhir")
+        checkin = datetime.fromisoformat(session["checkin_time"])
+        duration = int((now - checkin).total_seconds() // 60)
+        db.update_attendance_checkout(
+            data.attendance_log_id, teacher_id, now.isoformat(), duration,
+        )
+        saved = db.get_attendance_log(data.attendance_log_id)
+        if not saved or saved.get("teacher_id") != teacher_id or not saved.get("checkout_time"):
+            raise HTTPException(409, "Checkout tidak dapat disimpan; muat ulang presensi")
+        try:
+            # The winning request may have entered just after this request.
+            session = teaching_session(saved, max(now, datetime.now(WIB)))
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise HTTPException(409, "Data checkout berubah; muat ulang presensi") from exc
+    return {
+        **session,
+        "success": True,
+        "message": f"Checkout berhasil. Durasi mengajar: {session['duration_minutes']} menit",
+    }
+
+
+@router.get("/teaching-sessions")
+async def get_teaching_sessions(auth_user: dict = Depends(get_current_user)):
+    """Return all valid open entries and today's completed receipts in WIB."""
+    now = datetime.now(WIB)
+    logs = db.get_teaching_session_logs(auth_user["user_id"], now.date().isoformat())
+    sessions = []
+    for log in logs:
+        if log.get("teacher_id") != auth_user["user_id"]:
+            continue
+        try:
+            session = teaching_session(log, now)
+        except (ValueError, TypeError, OverflowError, KeyError):
+            continue
+        if session["checkout_time"] is not None and not any(
+            datetime.fromisoformat(session[field]).date() == now.date()
+            for field in ("checkin_time", "checkout_time")
+        ):
+            continue
+        sessions.append(session)
+    sessions.sort(key=lambda item: (item["checkout_time"] is not None, item["checkin_time"], item["attendance_log_id"]))
+    return {"server_time": now.isoformat(), "sessions": sessions}
 
 
 @router.get("/last-scan/{room_code}")

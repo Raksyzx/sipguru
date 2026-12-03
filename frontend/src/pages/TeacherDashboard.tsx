@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { isAxiosError } from "axios";
 import { CalendarCheck, CalendarDays, Clock, FileText, LogOut, Sun, Moon, RotateCw, Menu, Camera, MapPin, CheckCircle } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import { useAuthStore } from "../stores";
@@ -9,7 +10,9 @@ import {
   SkeletonStatsGrid,
   SkeletonScheduleList,
 } from "../components/SkeletonLoaders";
-import api from "../lib/api";
+import api, { getTeachingSessions, checkoutTeachingSession } from "../lib/api";
+import type { TeachingSession } from "../types/teachingSession";
+import { TeachingSessionRow } from "../components/TeachingSessionRow";
 import { getFromCache, setInCache } from "../lib/cache";
 import { useAttendance } from "../contexts/AttendanceContext";
 
@@ -34,6 +37,9 @@ interface AttendanceLog {
   date_str?: string;
   time_str?: string;
   lateness_minutes?: number | null;
+  checkout_time?: string | null;
+  teaching_duration_minutes?: number | null;
+  schedule_id?: string;
 }
 
 interface LeaveRequest {
@@ -49,17 +55,6 @@ interface LeaveRequest {
   day_of_week?: string;
   start_time?: string;
   end_time?: string;
-}
-
-interface GradeSchedule {
-  id: string;
-  grade_name: string;
-  subject_name: string;
-  teacher_name: string;
-  day_of_week: string;
-  start_time: string;
-  end_time: string;
-  room_name?: string;
 }
 
 const CACHE_TTL = 2 * 60 * 1000; // 2 menit - balance antara performa & data freshness
@@ -81,6 +76,35 @@ const TeacherDashboard = () => {
   const [location, setLocation] = useState<{ latitude: number; longitude: number; accuracy: number; timestamp: number } | null>(null);
   const [locationLoading, setLocationLoading] = useState(true);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [teachingSessions, setTeachingSessions] = useState<TeachingSession[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [sessionsError, setSessionsError] = useState("");
+  const [checkoutLoading, setCheckoutLoading] = useState<string | null>(null);
+  const [checkoutMessage, setCheckoutMessage] = useState("");
+  const [checkoutError, setCheckoutError] = useState("");
+  const [sessionNow, setSessionNow] = useState(Date.now());
+  const serverOffset = useRef(0);
+  const sessionRequest = useRef(0);
+  const checkoutPending = useRef(false);
+
+  const loadTeachingSessions = useCallback(async (signal?: AbortSignal) => {
+    const request = ++sessionRequest.current;
+    try {
+      const result = await getTeachingSessions(signal);
+      if (signal?.aborted || request !== sessionRequest.current) return;
+      const serverTime = Date.parse(result.server_time);
+      if (Number.isFinite(serverTime)) serverOffset.current = serverTime - Date.now();
+      setSessionNow(Date.now() + serverOffset.current);
+      setTeachingSessions(result.sessions);
+      setSessionsError("");
+    } catch {
+      if (!signal?.aborted && request === sessionRequest.current) {
+        setSessionsError("Gagal memuat sesi mengajar. Coba lagi untuk memperbarui status.");
+      }
+    } finally {
+      if (!signal?.aborted && request === sessionRequest.current) setSessionsLoading(false);
+    }
+  }, []);
 
   const reloadLocation = useCallback(() => {
     if (!navigator.geolocation) {
@@ -140,10 +164,11 @@ const TeacherDashboard = () => {
   useEffect(() => {
     let cancelled = false;
     api.get("/attendance/today").then((res) => {
+      const todayData = res.data;
       if (!cancelled) {
         setTodayStats({
-          submitted: Boolean(res.data?.submitted),
-          count: res.data?.logs?.length || 0,
+          submitted: Boolean(todayData?.submitted),
+          count: todayData?.logs?.length || 0,
         });
       }
     }).catch(() => {
@@ -165,9 +190,32 @@ const TeacherDashboard = () => {
         submitted: Boolean(res.data?.submitted),
         count: res.data?.logs?.length || 0,
       })).catch(() => setTodayStats(null)),
+      loadTeachingSessions(),
     ]);
     reloadLocation();
     setRefreshing(false);
+  };
+
+  const handleCheckout = async (session: TeachingSession) => {
+    if (checkoutPending.current) return;
+    checkoutPending.current = true;
+    setCheckoutLoading(session.attendance_log_id);
+    setCheckoutMessage("");
+    setCheckoutError("");
+    try {
+      const result = await checkoutTeachingSession(session.attendance_log_id, session.schedule_id);
+      ++sessionRequest.current;
+      setSessionsLoading(false);
+      setTeachingSessions(previous => previous.map(item => item.attendance_log_id === result.attendance_log_id ? result : item));
+      setCheckoutMessage(`Keluar berhasil. Durasi mengajar: ${result.duration_minutes} menit.`);
+      void loadHistory();
+    } catch (error: unknown) {
+      const detail = isAxiosError(error) ? error.response?.data?.detail : undefined;
+      setCheckoutError(typeof detail === "string" ? detail : "Gagal menyimpan waktu keluar. Coba lagi; waktu yang sudah tersimpan tidak akan berubah.");
+    } finally {
+      checkoutPending.current = false;
+      setCheckoutLoading(null);
+    }
   };
 
   const loadData = useCallback(async (forceRefresh = false) => {
@@ -216,6 +264,20 @@ const TeacherDashboard = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadTeachingSessions(controller.signal);
+    const poll = window.setInterval(() => {
+      if (!checkoutPending.current) void loadTeachingSessions(controller.signal);
+    }, 30000);
+    const tick = window.setInterval(() => setSessionNow(Date.now() + serverOffset.current), 1000);
+    return () => {
+      controller.abort();
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+    };
+  }, [attendanceRevision, loadTeachingSessions]);
 
   const thisMonth = history.length;
   const onTime = history.filter((h) => h.status === "on_time").length;
@@ -383,6 +445,25 @@ const TeacherDashboard = () => {
           </div>
         )}
 
+        <section aria-labelledby="teaching-sessions-heading" className="glass-card-light space-y-3 p-4 sm:p-5">
+          <h3 id="teaching-sessions-heading" className="text-base font-semibold text-gray-900 dark:text-white sm:text-lg">Sesi Mengajar</h3>
+          {sessionsLoading && <p role="status" className="text-sm text-gray-600 dark:text-gray-300">Memuat sesi mengajar…</p>}
+          {sessionsError && (
+            <div role="alert" className="text-sm text-red-700 dark:text-red-300">
+              <p>{sessionsError}</p>
+              <button type="button" onClick={() => void loadTeachingSessions()} className="mt-2 min-h-11 rounded-lg border border-current px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">Coba lagi</button>
+            </div>
+          )}
+          {!sessionsLoading && !sessionsError && teachingSessions.length === 0 && (
+            <p className="text-sm text-gray-600 dark:text-gray-300">Belum ada sesi mengajar. Scan masuk untuk memulai.</p>
+          )}
+          {teachingSessions.map(session => (
+            <TeachingSessionRow key={session.attendance_log_id} session={session} now={sessionNow} busy={checkoutLoading !== null} onCheckout={handleCheckout} />
+          ))}
+          {checkoutMessage && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{checkoutMessage}</p>}
+          {checkoutError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{checkoutError}</p>}
+        </section>
+
         {/* Jadwal Hari Ini */}
         {loading ? (
           <SkeletonScheduleList />
@@ -400,18 +481,9 @@ const TeacherDashboard = () => {
                   .filter((s) => s.day_of_week === day)
                   .sort((a, b) => a.start_time.localeCompare(b.start_time))
                   .map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex items-center justify-between p-3 bg-gray-50 dark:bg-white/5 rounded-xl transition-colors"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-xs sm:text-sm text-gray-900 dark:text-white truncate">
-                          {s.grade_name} - {s.subject_name}
-                        </p>
-                        <p className="text-[10px] sm:text-xs text-gray-500 dark:text-gray-400 truncate">
-                          {s.day_of_week} • {s.start_time} – {s.end_time} • {s.room_name || "Ruangan TBA"}
-                        </p>
-                      </div>
+                    <div key={s.id} className="rounded-xl bg-gray-50 p-3 dark:bg-white/5">
+                      <p className="break-words text-xs font-medium text-gray-900 dark:text-white sm:text-sm">{s.grade_name} - {s.subject_name}</p>
+                      <p className="mt-1 break-words text-xs text-gray-600 dark:text-gray-400">{s.day_of_week} • {s.start_time} – {s.end_time} • {s.room_name || "Ruangan TBA"}</p>
                     </div>
                   ))}
               </div>

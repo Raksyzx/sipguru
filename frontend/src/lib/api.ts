@@ -96,4 +96,14 @@ api.interceptors.response.use(
   }
 );
 
+export async function getTeachingSessions(signal?: AbortSignal): Promise<import('../types/teachingSession').TeachingSessionsResponse> {
+  const response = await api.get('/attendance/teaching-sessions', { signal, timeout: 15000 });
+  return response.data;
+}
+
+export async function checkoutTeachingSession(attendanceLogId: string, scheduleId?: string): Promise<import('../types/teachingSession').CheckoutResponse> {
+  const response = await api.post('/attendance/checkout', { attendance_log_id: attendanceLogId, schedule_id: scheduleId }, { timeout: 15000 });
+  return response.data;
+}
+
 export default api;

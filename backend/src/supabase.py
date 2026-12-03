@@ -432,7 +432,7 @@ class SupabaseClient:
         end_date = f"{end_year}-{end_month:02d}-01T00:00:00"
 
         result = client.table("attendance_logs").select(
-            "id,teacher_id,room_id,status,geolocation,created_at,attendance_context"
+            "id,teacher_id,room_id,status,geolocation,created_at,attendance_context,checkout_time,teaching_duration_minutes"
         ).eq("teacher_id", teacher_id).gte("created_at", start_date).lt("created_at", end_date).execute()
         return result.data
 
@@ -440,8 +440,7 @@ class SupabaseClient:
     def get_daily_attendance_stats(self, date_str: str) -> dict:
         """Get attendance statistics for specific date"""
         client = self._get_client()
-        start_datetime = f"{date_str}T00:00:00"
-        end_datetime = f"{date_str}T23:59:59.999"
+        start_datetime, end_datetime = period_bounds(date_str, date_str)
 
         # Use COUNT queries for efficiency instead of fetching all rows
         stats = {"total": 0, "on_time": 0, "late": 0, "absent": 0, "deferred": 0, "approved": 0}
@@ -552,6 +551,58 @@ class SupabaseClient:
         records = self.get_attendance_logs_by_period(start, end, teacher_id, jurusan_id, grade_id, subject_id)
         return build_history(records, filter_type, year, month, day, week)
 
+    @log_query_time
+    def get_teaching_session_logs(self, teacher_id: str, date_str: str) -> List[dict]:
+        """Page all overdue open entries plus today's completed receipts."""
+        start, end = period_bounds(date_str, date_str)
+        client = self._get_client()
+        logs, offset, size = [], 0, 500
+        while True:
+            result = (client.table("attendance_logs").select("*")
+                      .eq("teacher_id", teacher_id).in_("status", ["on_time", "late"])
+                      .or_(f"checkout_time.is.null,and(created_at.gte.{start},created_at.lt.{end}),and(checkout_time.gte.{start},checkout_time.lt.{end})")
+                      .order("created_at").order("id").range(offset, offset + size - 1).execute())
+            page = result.data or []
+            logs.extend(page)
+            if len(page) < size:
+                return logs
+            offset += len(page)
+
+    @log_query_time
+    def get_attendance_log(self, log_id: str) -> Optional[dict]:
+        """Get single attendance log by ID with enriched context."""
+        client = self._get_client()
+        result = client.table("attendance_logs").select("*").eq("id", log_id).execute()
+        if not result.data:
+            return None
+        log = result.data[0]
+        record = dict(log)
+        # Enrich with teacher and room info
+        t_result = client.table("users").select("id,name,nip").eq("id", log["teacher_id"]).execute()
+        if t_result.data:
+            teacher = t_result.data[0]
+            record["teacher_name"] = teacher.get("name", "")
+            record["nip"] = teacher.get("nip", "")
+        if log.get("room_id"):
+            r_result = client.table("rooms").select("id,name,room_code").eq("id", log["room_id"]).execute()
+            if r_result.data:
+                room = r_result.data[0]
+                record["room_name"] = room.get("name", "")
+                record["room_code"] = room.get("room_code", "")
+        return record
+
+    @log_query_time
+    def update_attendance_checkout(
+        self, log_id: str, teacher_id: str, checkout_time: str, teaching_duration_minutes: int
+    ) -> bool:
+        """Set the first checkout only, scoped to its authenticated owner."""
+        client = self._get_client()
+        # Use optimistic concurrency: only update if checkout_time is null
+        result = client.table("attendance_logs").update({
+            "checkout_time": checkout_time,
+            "teaching_duration_minutes": teaching_duration_minutes,
+        }).eq("id", log_id).eq("teacher_id", teacher_id).is_("checkout_time", "null").execute()
+        return bool(result.data)
 
     @log_query_time
     def get_teacher_summary(
