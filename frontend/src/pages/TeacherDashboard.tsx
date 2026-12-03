@@ -97,9 +97,16 @@ const TeacherDashboard = () => {
       setSessionNow(Date.now() + serverOffset.current);
       setTeachingSessions(result.sessions);
       setSessionsError("");
-    } catch {
+    } catch (error: unknown) {
       if (!signal?.aborted && request === sessionRequest.current) {
-        setSessionsError("Gagal memuat sesi mengajar. Coba lagi untuk memperbarui status.");
+        const isHttpError =
+          typeof error === "object" &&
+          error !== null &&
+          "response" in error &&
+          typeof (error as { response?: { status?: number } }).response?.status === "number" &&
+          ((error as { response?: { status?: number } }).response?.status ?? 0) >= 500;
+        setSessionsError(isHttpError ? "Gagal memuat sesi mengajar. Coba lagi untuk memperbarui status." : "");
+        setTeachingSessions([]);
       }
     } finally {
       if (!signal?.aborted && request === sessionRequest.current) setSessionsLoading(false);
