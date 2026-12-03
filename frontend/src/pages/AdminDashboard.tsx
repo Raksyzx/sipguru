@@ -229,6 +229,23 @@ const AdminDashboard = () => {
   const [addJurusanLoading, setAddJurusanLoading] = useState(false);
   const [addScheduleLoading, setAddScheduleLoading] = useState(false);
   const [teacherSearch, setTeacherSearch] = useState("");
+  
+  // Filter mapel berdasarkan jurusan kelas yang dipilih
+  const filteredSubjectsForSchedule = useMemo(() => {
+    if (!newSchedule.grade_id) return subjects;
+    
+    const selectedGrade = grades.find(g => g.id === newSchedule.grade_id);
+    const gradeJurusanId = selectedGrade?.jurusan_id;
+    
+    if (!gradeJurusanId) {
+      // Jika kelas tidak punya jurusan, tampilkan semua mapel tanpa jurusan
+      return subjects.filter(s => !s.jurusan_id);
+    }
+    
+    // Filter: tampilkan mapel yang jurusan_id match ATAU mapel tanpa jurusan (umum)
+    return subjects.filter(s => s.jurusan_id === gradeJurusanId || !s.jurusan_id);
+  }, [newSchedule.grade_id, subjects, grades]);
+  
   const filteredTeachers = useMemo(() => {
     const query = teacherSearch.trim().toLocaleLowerCase();
     if (!query) return teachers;
@@ -2899,7 +2916,7 @@ const AdminDashboard = () => {
                         required
                       >
                         <option value="">Pilih Mapel</option>
-                        {subjects.map((s) => (
+                        {filteredSubjectsForSchedule.map((s) => (
                           <option key={s.id} value={s.id}>{s.name}</option>
                         ))}
                       </select>
