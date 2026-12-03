@@ -398,7 +398,7 @@ const TeacherDashboard = () => {
               <div className="space-y-2 sm:space-y-3">
                 {schedulesList
                   .filter((s) => s.day_of_week === day)
-                  .sort((a, b) => b.start_time.localeCompare(a.start_time))
+                  .sort((a, b) => a.start_time.localeCompare(b.start_time))
                   .map((s) => (
                     <div
                       key={s.id}
