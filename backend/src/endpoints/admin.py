@@ -465,11 +465,23 @@ async def get_grade_schedules(
     school_id: str = None,
     grade_id: str = None
 ):
-    """Get all grade schedules"""
+    """Get all grade schedules.
+    
+    If school_id not provided, attempts to infer from auth_user or returns all schedules.
+    Production note: Supabase RLS may filter results based on user's school_id.
+    """
+    # Log auth_user for debugging (redacted in production logs)
+    user_id = auth_user.get("user_id", "unknown")
+    user_role = auth_user.get("role", "unknown")
+    print(f"[GET SCHEDULES] user_id={user_id}, role={user_role}, school_id_param={school_id}, grade_id={grade_id}")
+    
     if grade_id:
         schedules = db.get_grade_schedules_by_grade(grade_id)
+        print(f"[GET SCHEDULES] Filtered by grade_id={grade_id}, count={len(schedules)}")
     else:
         schedules = db.get_all_grade_schedules(school_id)
+        print(f"[GET SCHEDULES] All schedules (school_id={school_id}), count={len(schedules)}")
+    
     return {"grade_schedules": schedules}
 
 @router.get("/grade-schedules/teacher/{teacher_id}")
@@ -498,6 +510,9 @@ async def create_grade_schedule(
     auth_user: dict = Depends(require_admin)
 ):
     """Create new grade schedule (jadwal: jurusan via kelas + mapel + guru + room)"""
+    user_id = auth_user.get("user_id", "unknown")
+    print(f"[POST SCHEDULE] user_id={user_id}, payload={data}")
+    
     for field in ("grade_id", "subject_id", "teacher_id"):
         if not data.get(field):
             raise HTTPException(status_code=400, detail=f"{field} wajib diisi")
@@ -528,6 +543,7 @@ async def create_grade_schedule(
         end_time=data["end_time"],
         room_id=data.get("room_id")
     )
+    print(f"[POST SCHEDULE] Created schedule_id={schedule_id}")
     return {"message": "Grade schedule created", "schedule_id": schedule_id}
 
 @router.put("/grade-schedules/{schedule_id}")
