@@ -772,6 +772,8 @@ const AdminDashboard = () => {
       await api.post("/admin/grade-schedules", newSchedule);
       const res = await api.get("/admin/grade-schedules");
       setGradeSchedules(res.data?.grade_schedules || []);
+      // Reset filters to show the new schedule
+      setScheduleFilters({ search: "", jurusanId: "", gradeId: "", dayOfWeek: "" });
       setNewSchedule({
         grade_id: "",
         subject_id: "",
