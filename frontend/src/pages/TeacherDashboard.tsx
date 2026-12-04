@@ -276,7 +276,13 @@ const TeacherDashboard = () => {
     // Listen for attendance submission event — MUST be registered before any loadTeachingSessions call
     const handleSessionsUpdate = (event: Event) => {
       const customEvent = event as CustomEvent<TeachingSession[]>;
-      setTeachingSessions(customEvent.detail);
+      const sessions = customEvent.detail;
+      // If event carries empty sessions, reload from API to ensure data is fresh
+      if (!sessions || sessions.length === 0) {
+        void loadTeachingSessions(controller.signal);
+        return;
+      }
+      setTeachingSessions(sessions);
       setSessionsError("");
       setSessionsLoading(false);
     };

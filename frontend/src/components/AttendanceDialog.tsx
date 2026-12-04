@@ -85,10 +85,13 @@ const AttendanceDialog = ({ onClose, onSuccess }: AttendanceDialogProps) => {
         }).catch(() => console.warn("Notifikasi presensi gagal dikirim."));
       }
       // Refresh teaching sessions setelah presensi berhasil (tampilkan di "Jadwal Berjalan")
-      void api.get("/attendance/teaching-sessions").then((sessionsRes) => {
+      try {
+        const sessionsRes = await api.get("/attendance/teaching-sessions");
         const event = new CustomEvent("sipguru:teaching-sessions-update", { detail: sessionsRes.data.sessions || [] });
         window.dispatchEvent(event);
-      }).catch(() => {});
+      } catch (err) {
+        console.warn("Gagal mengambil teaching sessions setelah presensi:", err);
+      }
       localStorage.removeItem("sipguru_cache_todays_schedule");
       localStorage.removeItem("sipguru_cache_schedule_day");
       localStorage.removeItem("sipguru_cache_my_schedules");
