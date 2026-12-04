@@ -1053,7 +1053,8 @@ class SupabaseClient:
                 "jurusan_name": jurusan.get("name") if jurusan else None,
                 "subject_name": subject.get("name", "N/A"),
                 "teacher_name": teacher.get("name", "N/A"),
-                "room_name": room.get("name") if room else None
+                "room_name": room.get("name") if room else None,
+                "room_code": room.get("room_code") if room else None
             })
         return enriched
 

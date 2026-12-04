@@ -1195,7 +1195,7 @@ class LocalDBClient:
         cursor = conn.cursor()
         if school_id:
             cursor.execute("""
-                SELECT gs.*, g.name as grade_name, j.name as jurusan_name, s.name as subject_name, u.name as teacher_name, r.name as room_name
+                SELECT gs.*, g.name as grade_name, j.name as jurusan_name, s.name as subject_name, u.name as teacher_name, r.name as room_name, r.room_code
                 FROM grade_schedules gs
                 JOIN grades g ON gs.grade_id = g.id
                 LEFT JOIN jurusan j ON g.jurusan_id = j.id
@@ -1207,7 +1207,7 @@ class LocalDBClient:
             """, (school_id,))
         else:
             cursor.execute("""
-                SELECT gs.*, g.name as grade_name, j.name as jurusan_name, s.name as subject_name, u.name as teacher_name, r.name as room_name
+                SELECT gs.*, g.name as grade_name, j.name as jurusan_name, s.name as subject_name, u.name as teacher_name, r.name as room_name, r.room_code
                 FROM grade_schedules gs
                 JOIN grades g ON gs.grade_id = g.id
                 LEFT JOIN jurusan j ON g.jurusan_id = j.id

@@ -150,6 +150,7 @@ interface GradeSchedule {
   teacher_name?: string;
   jurusan_name?: string;
   room_name?: string;
+  room_code?: string;
 }
 
 type Tab = "dashboard" | "guru" | "qr" | "izin" | "jurusan" | "mapel" | "kelas" | "jadwal" | "laporan";
@@ -2307,6 +2308,11 @@ const AdminDashboard = () => {
                           {s.day_of_week} • {s.start_time} sampai {s.end_time}
                         </p>
                         <p className="text-xs text-gray-500 dark:text-gray-400">Guru: {s.teacher_name || "N/A"}</p>
+                        {s.room_name && (
+                          <p className="text-xs text-gray-500 dark:text-gray-400">
+                            Ruangan: {s.room_name} {s.room_code && `(${s.room_code})`}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
