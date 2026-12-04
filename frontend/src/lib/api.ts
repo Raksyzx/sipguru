@@ -88,7 +88,10 @@ api.interceptors.response.use(
       console.error('[API] Network error - server unreachable. Check CORS, backend status, or internet connection.');
     }
     
-    if (error.response?.status === 401) {
+    // Only redirect to login on 401 if NOT already on login page
+    // This prevents reload loop when login fails with wrong credentials
+    const isLoginPage = typeof window !== 'undefined' && window.location.pathname === '/login';
+    if (error.response?.status === 401 && !isLoginPage) {
       useAuthStore.getState().logout();
       window.location.href = "/login";
     }
