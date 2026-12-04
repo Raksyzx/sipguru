@@ -86,6 +86,7 @@ const TeacherDashboard = () => {
   const serverOffset = useRef(0);
   const sessionRequest = useRef(0);
   const checkoutPending = useRef(false);
+  const controllerRef = useRef<AbortController>(new AbortController());
 
   const loadTeachingSessions = useCallback(async (signal?: AbortSignal) => {
     const request = ++sessionRequest.current;
@@ -272,14 +273,14 @@ const TeacherDashboard = () => {
     loadData();
   }, [loadData]);
 
+  // Separate effect for event listener — registers ONCE, never re-registers on attendanceRevision change
   useEffect(() => {
-    // Listen for attendance submission event — MUST be registered before any loadTeachingSessions call
     const handleSessionsUpdate = (event: Event) => {
       const customEvent = event as CustomEvent<TeachingSession[]>;
       const sessions = customEvent.detail;
       // If event carries empty sessions, reload from API to ensure data is fresh
       if (!sessions || sessions.length === 0) {
-        void loadTeachingSessions(controller.signal);
+        void loadTeachingSessions(controllerRef.current.signal);
         return;
       }
       setTeachingSessions(sessions);
@@ -288,7 +289,15 @@ const TeacherDashboard = () => {
     };
     window.addEventListener("sipguru:teaching-sessions-update", handleSessionsUpdate as EventListener);
     
+    return () => {
+      window.removeEventListener("sipguru:teaching-sessions-update", handleSessionsUpdate as EventListener);
+    };
+  }, []);
+  
+  // Separate effect for initial load and polling — re-runs on attendanceRevision
+  useEffect(() => {
     const controller = new AbortController();
+    controllerRef.current = controller;
     void loadTeachingSessions(controller.signal);
     const poll = window.setInterval(() => {
       if (!checkoutPending.current) void loadTeachingSessions(controller.signal);
@@ -299,7 +308,6 @@ const TeacherDashboard = () => {
       controller.abort();
       window.clearInterval(poll);
       window.clearInterval(tick);
-      window.removeEventListener("sipguru:teaching-sessions-update", handleSessionsUpdate as EventListener);
     };
   }, [attendanceRevision, loadTeachingSessions]);
 
