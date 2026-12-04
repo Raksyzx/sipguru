@@ -1059,13 +1059,17 @@ void processState() {
   }
 
   // Cek ke backend apakah guru sudah scan QR ENTRY
+  // HANYA cek saat CLASS_ACTIVE dengan token ENTRY (belum scan)
   if (currentState == STATE_CLASS_ACTIVE && !teacherScanned && qrTokenType == "entry") {
+    Serial.println("[SCAN] Checking last-scan endpoint...");
     if (checkTeacherScanned()) {
       teacherScanned = true;
       currentState = STATE_TEACHING;
-      startTeachingTimer();  // durasi mulai tepat saat scan terdeteksi
-      Serial.printf("[STATE] Teacher scanned! Transition to TEACHING (teacher: %s)\n", teacherName.c_str());
+      startTeachingTimer();
+      Serial.printf("[STATE] Teacher scanned! Transition to TEACHING (teacher: %s, scan: %s)\n", teacherName.c_str(), actualScanTime.c_str());
       return;
+    } else {
+      Serial.println("[SCAN] checkTeacherScanned returned false");
     }
   }
 

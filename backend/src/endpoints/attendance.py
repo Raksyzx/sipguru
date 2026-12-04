@@ -374,9 +374,9 @@ async def last_scan(room_code: str):
     supabase_url = settings.SUPABASE_URL
     supabase_key = settings.SUPABASE_ANON_KEY
     
-    # Query attendance_logs for today (without join)
+    # Query attendance_logs for today
     # Filter by room_id AND today's date
-    query_url = f"{supabase_url}/rest/v1/attendance_logs?select=*&room_id=eq.{room['id']}&created_at=gt.{today}T00:00:00&order=created_at.desc&limit=1"
+    query_url = f"{supabase_url}/rest/v1/attendance_logs?select=*&room_id=eq.{room['id']}&created_at=gt.{today}T00:00:00&order=created_at.desc&limit=10"
     
     try:
         async with httpx.AsyncClient() as client:
@@ -394,12 +394,50 @@ async def last_scan(room_code: str):
     if not logs or len(logs) == 0:
         return {"has_scanned": False, "teacher_name": None, "scan_time": None}
     
-    # Get the most recent scan
-    latest = logs[0]
+    # CRITICAL: Find the most recent scan that belongs to an ACTIVE schedule
+    # Don't just take the latest scan - it might be from a previous class
+    from datetime import datetime as dt
+    wib_tz = timezone(timedelta(hours=7))
+    now_wib = dt.now(wib_tz)
+    now_sec = now_wib.hour * 3600 + now_wib.minute * 60 + now_wib.second
+    
+    # Get current active schedules for this room today
+    try:
+        from . import db as local_db
+        all_schedules = local_db.get_all_grade_schedules()
+        active_schedule_ids = set()
+        day_name_map = {
+            "Monday": "Senin", "Tuesday": "Selasa", "Wednesday": "Rabu",
+            "Thursday": "Kamis", "Friday": "Jumat", "Saturday": "Sabtu", "Sunday": "Minggu"
+        }
+        day_id = day_name_map.get(now_wib.strftime("%A"), "")
+        
+        for sched in all_schedules:
+            if sched.get("room_id") != room["id"] or sched.get("day_of_week") != day_id:
+                continue
+            start_sec = int(sched.get("start_time", "00:00")[:2]) * 3600 + int(sched.get("start_time", "00:00")[3:5]) * 60
+            end_sec = int(sched.get("end_time", "00:00")[:2]) * 3600 + int(sched.get("end_time", "00:00")[3:5]) * 60
+            # Active if within class time or within 10 min after end
+            if start_sec <= now_sec <= end_sec + 600:
+                active_schedule_ids.add(sched["id"])
+    except Exception as e:
+        print(f"[LAST_SCAN] Error getting active schedules: {e}")
+        active_schedule_ids = set()
+    
+    # Find first scan that belongs to an active schedule
+    latest = None
+    for log in logs:
+        log_sid = log.get("schedule_id")
+        if not log_sid or log_sid in active_schedule_ids:
+            latest = log
+            break
+    
+    if not latest:
+        return {"has_scanned": False, "teacher_name": None, "scan_time": None}
+    
     teacher_id = latest.get("teacher_id", "")
     
-    # CRITICAL FIX: Ensure scan belongs to currently active schedule
-    # ESP32 needs to know if THIS specific class has been scanned, not any class
+    # CRITICAL FIX: Return schedule_id so ESP32 can validate
     schedule_id = latest.get("schedule_id")
     
     # Fetch teacher name separately
