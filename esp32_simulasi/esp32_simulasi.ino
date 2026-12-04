@@ -789,37 +789,57 @@ void displayPreClass() {
   tft.fillScreen(COLOR_BG);
   displayHeader();
   
-  drawStringCenter("SCAN MASUK", 50, 2, COLOR_OK);
-  drawStringCenter(fitText(currentSchedule.subject_name, 26), 90, 2, COLOR_FG);
-  drawStringCenter(fitText(currentSchedule.teacher_name, 26), 120, 2, COLOR_FG);
-  drawStringCenter("[ENTRY QR]", 165, 2, COLOR_WARN);
-  
-  // Tampilkan QR jika token sudah siap
+  // QR di kiri, info di kanan
   if (qrShowable()) {
+    int qrSize = 180;  // QR 180x180px
+    int qrX = 10;
+    int qrY = 35;
+    
     int usedPx = 0;
-    if (drawQRCode(currentQRToken, 4, 0, 236, SCREEN_HEIGHT, &usedPx)) {
-      qrOnScreen = true;
-      qrPanelX = 4 + usedPx + 8;
-      int panelW = SCREEN_WIDTH - qrPanelX - 4;
-      int chars = panelW / 6;
+    if (drawQRCode(currentQRToken, qrX, qrY, qrSize, qrSize, &usedPx)) {
+      // Panel info di kanan QR
+      int infoX = qrX + qrSize + 10;
+      int infoY = 50;
+      int lineHeight = 18;
       
       tft.setTextSize(2);
       tft.setTextColor(COLOR_OK);
-      tft.setCursor(qrPanelX, 10);
+      tft.setCursor(infoX, infoY);
       tft.print("ENTRY");
       
       tft.setTextSize(1);
       tft.setTextColor(COLOR_FG);
-      tft.setCursor(qrPanelX, 40);
-      tft.print(fitText(ROOM_CODE, chars));
-      tft.setCursor(qrPanelX, 54);
-      tft.print(fitText(currentSchedule.subject_name, chars));
       
-      drawQRDynamic();
+      // Room code
+      tft.setCursor(infoX, infoY + lineHeight);
+      tft.print("Ruangan: " + ROOM_CODE);
+      
+      // Mapel
+      tft.setCursor(infoX, infoY + lineHeight * 2);
+      tft.print("Mapel: " + fitText(currentSchedule.subject_name, 22));
+      
+      // Guru
+      tft.setCursor(infoX, infoY + lineHeight * 3);
+      tft.print("Guru: " + fitText(currentSchedule.teacher_name, 22));
+      
+      // Jam
+      tft.setCursor(infoX, infoY + lineHeight * 4);
+      tft.print(currentSchedule.start_time + " - " + currentSchedule.end_time);
+      
+      // Countdown refresh
+      tft.setTextColor(COLOR_WARN);
+      tft.setCursor(infoX, infoY + lineHeight * 6);
+      tft.print("Refresh: " + String(qrCountdown) + "s");
+      
+      displayFooter();
       return;
     }
   }
   
+  // Fallback jika QR belum ready
+  drawStringCenter("Loading QR...", 80, 2, COLOR_WARN);
+  drawStringCenter(fitText(currentSchedule.subject_name, 26), 120, 2, COLOR_FG);
+  drawStringCenter(fitText(currentSchedule.teacher_name, 26), 150, 2, COLOR_FG);
   displayFooter();
 }
 
@@ -828,27 +848,48 @@ void displayClassActive() {
   qrOnScreen = false;
 
   if (qrShowable()) {
+    int qrSize = 180;  // QR 180x180px
+    int qrX = 10;
+    int qrY = 35;
+    
     int usedPx = 0;
-    if (drawQRCode(currentQRToken, 4, 0, 236, SCREEN_HEIGHT, &usedPx)) {
-      qrOnScreen = true;
-      qrPanelX = 4 + usedPx + 8;
-      int panelW = SCREEN_WIDTH - qrPanelX - 4;
-      int chars = panelW / 6;
+    if (drawQRCode(currentQRToken, qrX, qrY, qrSize, qrSize, &usedPx)) {
+      // Panel info di kanan QR
+      int infoX = qrX + qrSize + 10;
+      int infoY = 50;
+      int lineHeight = 18;
       bool isExit = (qrTokenType == "exit");
-
+      
       tft.setTextSize(2);
       tft.setTextColor(isExit ? COLOR_WARN : COLOR_OK);
-      tft.setCursor(qrPanelX, 10);
+      tft.setCursor(infoX, infoY);
       tft.print(isExit ? "EXIT" : "ENTRY");
-
+      
       tft.setTextSize(1);
       tft.setTextColor(COLOR_FG);
-      tft.setCursor(qrPanelX, 40);
-      tft.print(fitText(ROOM_CODE, chars));
-      tft.setCursor(qrPanelX, 54);
-      tft.print(fitText(currentSchedule.subject_name, chars));
-
-      drawQRDynamic();
+      
+      // Room code
+      tft.setCursor(infoX, infoY + lineHeight);
+      tft.print("Ruangan: " + ROOM_CODE);
+      
+      // Mapel
+      tft.setCursor(infoX, infoY + lineHeight * 2);
+      tft.print("Mapel: " + fitText(currentSchedule.subject_name, 22));
+      
+      // Guru
+      tft.setCursor(infoX, infoY + lineHeight * 3);
+      tft.print("Guru: " + fitText(currentSchedule.teacher_name, 22));
+      
+      // Jam
+      tft.setCursor(infoX, infoY + lineHeight * 4);
+      tft.print(currentSchedule.start_time + " - " + currentSchedule.end_time);
+      
+      // Countdown refresh
+      tft.setTextColor(COLOR_WARN);
+      tft.setCursor(infoX, infoY + lineHeight * 6);
+      tft.print("Refresh: " + String(qrCountdown) + "s");
+      
+      displayFooter();
       return;
     }
   }
