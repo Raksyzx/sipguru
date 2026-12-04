@@ -213,7 +213,7 @@ const TeacherDashboard = () => {
       const result = await checkoutTeachingSession(session.attendance_log_id, session.schedule_id);
       ++sessionRequest.current;
       setSessionsLoading(false);
-      setTeachingSessions(previous => previous.map(item => item.attendance_log_id === result.attendance_log_id ? result : item));
+      setTeachingSessions(previous => previous.filter(item => item.attendance_log_id !== result.attendance_log_id));
       setCheckoutMessage(`Keluar berhasil. Durasi mengajar: ${result.duration_minutes} menit.`);
       void loadHistory();
     } catch (error: unknown) {
@@ -279,10 +279,21 @@ const TeacherDashboard = () => {
       if (!checkoutPending.current) void loadTeachingSessions(controller.signal);
     }, 30000);
     const tick = window.setInterval(() => setSessionNow(Date.now() + serverOffset.current), 1000);
+    
+    // Listen for attendance submission event
+    const handleSessionsUpdate = (event: Event) => {
+      const customEvent = event as CustomEvent<TeachingSession[]>;
+      setTeachingSessions(customEvent.detail);
+      setSessionsError("");
+      setSessionsLoading(false);
+    };
+    window.addEventListener("sipguru:teaching-sessions-update", handleSessionsUpdate as EventListener);
+    
     return () => {
       controller.abort();
       window.clearInterval(poll);
       window.clearInterval(tick);
+      window.removeEventListener("sipguru:teaching-sessions-update", handleSessionsUpdate as EventListener);
     };
   }, [attendanceRevision, loadTeachingSessions]);
 
