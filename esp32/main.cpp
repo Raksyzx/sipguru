@@ -337,11 +337,11 @@ void displayPreClass() {
   
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
-  drawStringCenter("Starting soon...", 24, 1);
+  drawStringCenter("SCAN MASUK", 24, 1);
   display.setTextSize(1);
   drawStringCenter(currentSchedule.subject_name, 36, 1);
   drawStringCenter(currentSchedule.teacher_name, 48, 1);
-  drawStringCenter("ENTRY QR ready", 58, 1);
+  drawStringCenter("[ENTRY QR]", 58, 1);
   
   displayFooter();
   display.display();

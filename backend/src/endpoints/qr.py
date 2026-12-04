@@ -492,11 +492,14 @@ async def get_room_state(room_code: str):
             if exit_scanned:
                 state = "CLASS_ENDED"
             elif entry_scanned:
+                # Entry already scanned - show EXIT QR and mark as CLASS_ACTIVE
                 state = "CLASS_ACTIVE"
             elif now_wib > end_dt + timedelta(minutes=10):
+                # No scan within 10 minutes after class end
                 state = "TEACHER_ABSENT"
             else:
-                state = "CLASS_ACTIVE"
+                # Entry NOT scanned yet - show ENTRY QR (PRE_CLASS state)
+                state = "PRE_CLASS"
             break
 
     # Check if this is the next class (within 15 minutes) - only if no current_schedule found
