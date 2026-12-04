@@ -782,12 +782,38 @@ void displayIdle() {
 void displayPreClass() {
   tft.fillScreen(COLOR_BG);
   displayHeader();
-
-  drawStringCenter("Starting soon...", 50, 2, COLOR_WARN);
+  
+  drawStringCenter("SCAN MASUK", 50, 2, COLOR_OK);
   drawStringCenter(fitText(currentSchedule.subject_name, 26), 90, 2, COLOR_FG);
   drawStringCenter(fitText(currentSchedule.teacher_name, 26), 120, 2, COLOR_FG);
-  drawStringCenter("ENTRY QR ready", 165, 2, COLOR_OK);
-
+  drawStringCenter("[ENTRY QR]", 165, 2, COLOR_WARN);
+  
+  // Tampilkan QR jika token sudah siap
+  if (qrShowable()) {
+    int usedPx = 0;
+    if (drawQRCode(currentQRToken, 4, 0, 236, SCREEN_HEIGHT, &usedPx)) {
+      qrOnScreen = true;
+      qrPanelX = 4 + usedPx + 8;
+      int panelW = SCREEN_WIDTH - qrPanelX - 4;
+      int chars = panelW / 6;
+      
+      tft.setTextSize(2);
+      tft.setTextColor(COLOR_OK);
+      tft.setCursor(qrPanelX, 10);
+      tft.print("ENTRY");
+      
+      tft.setTextSize(1);
+      tft.setTextColor(COLOR_FG);
+      tft.setCursor(qrPanelX, 40);
+      tft.print(fitText(ROOM_CODE, chars));
+      tft.setCursor(qrPanelX, 54);
+      tft.print(fitText(currentSchedule.subject_name, chars));
+      
+      drawQRDynamic();
+      return;
+    }
+  }
+  
   displayFooter();
 }
 
@@ -998,10 +1024,23 @@ void processState() {
 
   switch (currentState) {
     case STATE_PRE_CLASS:
+      // PRE_CLASS bisa berarti 2 hal:
+      // 1. Belum mulai (nextSchedule ada) -> ambil dari nextSchedule
+      // 2. Sudah waktunya tapi belum scan (currentSchedule ada) -> ambil dari currentSchedule
       if (!hasValidToken || tokenExpired) {
         tokenNeeded = true;
         targetType = "entry";
-        targetScheduleId = nextSchedule.id;
+        if (currentSchedule.id.length() > 0) {
+          // Sudah waktunya mapel ini, tapi belum scan
+          targetScheduleId = currentSchedule.id;
+          Serial.println("[TOKEN] PRE_CLASS: using currentSchedule (sudah waktunya tapi belum scan)");
+        } else if (nextSchedule.id.length() > 0) {
+          // Belum waktunya, ini early preparation
+          targetScheduleId = nextSchedule.id;
+          Serial.println("[TOKEN] PRE_CLASS: using nextSchedule (belum waktunya)");
+        } else {
+          Serial.println("[TOKEN] PRE_CLASS: no schedule ID available");
+        }
       }
       break;
 
