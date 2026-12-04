@@ -403,8 +403,7 @@ async def last_scan(room_code: str):
     
     # Get current active schedules for this room today
     try:
-        from . import db as local_db
-        all_schedules = local_db.get_all_grade_schedules()
+        all_schedules = db.get_all_grade_schedules()
         active_schedule_ids = set()
         day_name_map = {
             "Monday": "Senin", "Tuesday": "Selasa", "Wednesday": "Rabu",
@@ -425,26 +424,41 @@ async def last_scan(room_code: str):
         active_schedule_ids = set()
     
     # Find first scan that belongs to an active schedule
-    # CRITICAL: Scan without schedule_id is INVALID (old data before schema migration)
-    # Only accept scans that have schedule_id AND that schedule is currently active
+    # The schedule ID is stored in attendance_context, not necessarily as a column.
     latest = None
+    latest_schedule_id = None
     for log in logs:
+        context = log.get("attendance_context")
+        if isinstance(context, str):
+            try:
+                context = json.loads(context)
+            except (TypeError, ValueError):
+                context = None
+
         log_sid = log.get("schedule_id")
+        if not log_sid and isinstance(context, dict):
+            log_sid = context.get("schedule_id")
+
+        token_type = context.get("token_type") if isinstance(context, dict) else log.get("token_type")
+        if token_type != "entry":
+            continue
+
         if log_sid and log_sid in active_schedule_ids:
             latest = log
-            print(f"[LAST_SCAN] Found valid scan for active schedule: {log_sid}")
+            latest_schedule_id = log_sid
+            print(f"[LAST_SCAN] Found valid entry scan for active schedule: {log_sid}")
             break
         elif log_sid:
-            print(f"[LAST_SCAN] Skipping scan for inactive schedule: {log_sid}")
+            print(f"[LAST_SCAN] Skipping entry scan for inactive schedule: {log_sid}")
     
     if not latest:
         print(f"[LAST_SCAN] No valid scan found for active schedules: {active_schedule_ids}")
-        return {"has_scanned": False, "teacher_name": None, "scan_time": None}
+        return {"has_scanned": False, "teacher_name": None, "scan_time": None, "schedule_id": None}
     
     teacher_id = latest.get("teacher_id", "")
     
-    # CRITICAL FIX: Return schedule_id so ESP32 can validate
-    schedule_id = latest.get("schedule_id")
+    # Return the resolved schedule ID so ESP32 can validate it.
+    schedule_id = latest_schedule_id
     
     # Fetch teacher name separately
     teacher_name = ""
