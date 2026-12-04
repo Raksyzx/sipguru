@@ -2189,7 +2189,7 @@ const AdminDashboard = () => {
                       const matchesGrade = !scheduleFilters.gradeId || s.grade_id === scheduleFilters.gradeId;
                       const matchesDay = !scheduleFilters.dayOfWeek || (s.day_of_week || "").trim().toLowerCase() === scheduleFilters.dayOfWeek.trim().toLowerCase();
                       return matchesSearch && matchesJurusan && matchesGrade && matchesDay;
-                    }).map((s) => (
+                    }).sort((a, b) => a.start_time.localeCompare(b.start_time)).map((s) => (
                       <div key={s.id} className="p-4 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors">
                         <div className="flex items-center justify-between mb-2">
                           <p className="font-medium text-gray-900 dark:text-white">
