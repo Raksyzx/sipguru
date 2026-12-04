@@ -273,14 +273,7 @@ const TeacherDashboard = () => {
   }, [loadData]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadTeachingSessions(controller.signal);
-    const poll = window.setInterval(() => {
-      if (!checkoutPending.current) void loadTeachingSessions(controller.signal);
-    }, 30000);
-    const tick = window.setInterval(() => setSessionNow(Date.now() + serverOffset.current), 1000);
-    
-    // Listen for attendance submission event
+    // Listen for attendance submission event — MUST be registered before any loadTeachingSessions call
     const handleSessionsUpdate = (event: Event) => {
       const customEvent = event as CustomEvent<TeachingSession[]>;
       setTeachingSessions(customEvent.detail);
@@ -288,6 +281,13 @@ const TeacherDashboard = () => {
       setSessionsLoading(false);
     };
     window.addEventListener("sipguru:teaching-sessions-update", handleSessionsUpdate as EventListener);
+    
+    const controller = new AbortController();
+    void loadTeachingSessions(controller.signal);
+    const poll = window.setInterval(() => {
+      if (!checkoutPending.current) void loadTeachingSessions(controller.signal);
+    }, 30000);
+    const tick = window.setInterval(() => setSessionNow(Date.now() + serverOffset.current), 1000);
     
     return () => {
       controller.abort();
