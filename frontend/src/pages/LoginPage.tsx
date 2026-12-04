@@ -223,22 +223,22 @@ const LoginPage = () => {
       <div className="w-full max-w-md animate-in fade-in duration-500">
         {/* Error Popup */}
         {showErrorPopup && error && (
-          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-md animate-in slide-in-from-top-4 duration-300">
-            <div className="mx-3 p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border-2 border-red-300 dark:border-red-700 shadow-2xl">
+          <div className="fixed top-0 left-0 right-0 z-50 flex justify-center pointer-events-none">
+            <div className="mx-4 mt-4 p-4 rounded-xl bg-red-900/90 dark:bg-red-950/90 border-2 border-red-700 dark:border-red-600 shadow-2xl animate-in slide-in-from-top-8 duration-300 pointer-events-auto max-w-md w-full">
               <div className="flex items-start gap-3">
-                <AlertCircle className="w-6 h-6 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
+                <AlertCircle className="w-6 h-6 text-red-300 dark:text-red-400 flex-shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-red-800 dark:text-red-200">
+                  <p className="text-sm font-semibold text-red-100 dark:text-red-200">
                     Login Gagal
                   </p>
-                  <p className="text-sm text-red-700 dark:text-red-300 mt-1">
+                  <p className="text-sm text-red-200 dark:text-red-300 mt-1">
                     {error}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowErrorPopup(false)}
-                  className="p-1 text-red-400 hover:text-red-600 dark:hover:text-red-200 transition-colors"
+                  className="p-1 text-red-300 hover:text-red-100 dark:hover:text-red-200 transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
