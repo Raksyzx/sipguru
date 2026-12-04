@@ -375,6 +375,7 @@ async def last_scan(room_code: str):
     supabase_key = settings.SUPABASE_ANON_KEY
     
     # Query attendance_logs for today (without join)
+    # Filter by room_id AND today's date
     query_url = f"{supabase_url}/rest/v1/attendance_logs?select=*&room_id=eq.{room['id']}&created_at=gt.{today}T00:00:00&order=created_at.desc&limit=1"
     
     try:
@@ -396,6 +397,10 @@ async def last_scan(room_code: str):
     # Get the most recent scan
     latest = logs[0]
     teacher_id = latest.get("teacher_id", "")
+    
+    # CRITICAL FIX: Ensure scan belongs to currently active schedule
+    # ESP32 needs to know if THIS specific class has been scanned, not any class
+    schedule_id = latest.get("schedule_id")
     
     # Fetch teacher name separately
     teacher_name = ""
@@ -431,5 +436,6 @@ async def last_scan(room_code: str):
         "has_scanned": True,
         "teacher_name": teacher_name,
         "scan_time": scan_time_display,
-        "scan_timestamp": scan_time_str
+        "scan_timestamp": scan_time_str,
+        "schedule_id": schedule_id  # Added for ESP32 validation
     }

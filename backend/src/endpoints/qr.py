@@ -492,14 +492,15 @@ async def get_room_state(room_code: str):
             if exit_scanned:
                 state = "CLASS_ENDED"
             elif entry_scanned:
-                # Entry already scanned - show EXIT QR and mark as CLASS_ACTIVE
+                # Entry already scanned - show TEACHING screen
                 state = "CLASS_ACTIVE"
             elif now_wib > end_dt + timedelta(minutes=10):
                 # No scan within 10 minutes after class end
                 state = "TEACHER_ABSENT"
             else:
-                # Entry NOT scanned yet - show ENTRY QR (PRE_CLASS state)
-                state = "PRE_CLASS"
+                # Entry NOT scanned yet - keep CLASS_ACTIVE to show ENTRY QR
+                # Firmware Wokwi displayPreClass() tidak render QR, hanya displayClassActive() yang render
+                state = "CLASS_ACTIVE"
             break
 
     # Check if this is the next class (within 15 minutes) - only if no current_schedule found

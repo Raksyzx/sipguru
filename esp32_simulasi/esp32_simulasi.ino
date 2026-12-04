@@ -372,9 +372,15 @@ bool checkTeacherScanned() {
   if (err) return false;
   if (!(doc["has_scanned"] | false)) return false;
 
-  // Jika backend mengirim schedule_id, pastikan scan milik jadwal yang sedang berjalan
+  // CRITICAL: Pastikan scan milik jadwal yang sedang berjalan
+  // Jika backend mengirim schedule_id, harus cocok dengan currentSchedule.id
   const char* sid = doc["schedule_id"];
-  if (sid && currentSchedule.id.length() > 0 && currentSchedule.id != String(sid)) return false;
+  if (sid && strlen(sid) > 0 && currentSchedule.id.length() > 0) {
+    if (currentSchedule.id != String(sid)) {
+      Serial.printf("[SCAN] schedule_id mismatch: backend=%s, current=%s\n", sid, currentSchedule.id.c_str());
+      return false;  // Scan milik jadwal lain, abaikan
+    }
+  }
 
   const char* name = doc["teacher_name"];
   if (!name) return false;
@@ -387,7 +393,7 @@ bool checkTeacherScanned() {
     String st = String(scan_time);
     scanTimeSeconds = (int)timeStrToSeconds(st);
     actualScanTime = st;
-    Serial.printf("[SCAN] Teacher scanned at %s (%ds from midnight)\n", actualScanTime.c_str(), scanTimeSeconds);
+    Serial.printf("[SCAN] Teacher scanned at %s (%ds from midnight), schedule=%s\n", actualScanTime.c_str(), scanTimeSeconds, sid ? sid : "unknown");
   }
 
   // Opsional (paling akurat): detik sejak scan, dihitung oleh server
