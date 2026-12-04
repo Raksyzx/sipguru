@@ -148,6 +148,7 @@ const LoginPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [showErrorPopup, setShowErrorPopup] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,10 +202,16 @@ const LoginPage = () => {
         );
       } else if (status === 401) {
         setError("Email atau password salah.");
+        setShowErrorPopup(true);
+        window.setTimeout(() => setShowErrorPopup(false), 5000);
       } else if (!axiosErr.response) {
         setError("Tidak dapat terhubung ke server. Pastikan backend berjalan dan periksa koneksi jaringan.");
+        setShowErrorPopup(true);
+        window.setTimeout(() => setShowErrorPopup(false), 5000);
       } else {
         setError(detail || "Terjadi kesalahan. Silakan coba lagi.");
+        setShowErrorPopup(true);
+        window.setTimeout(() => setShowErrorPopup(false), 5000);
       }
     } finally {
       setIsLoading(false);
@@ -214,6 +221,32 @@ const LoginPage = () => {
   return (
     <div className="min-h-screen min-h-[100svh] bg-gradient-to-br from-emerald-50 to-stone-50 dark:from-stone-950 dark:to-emerald-950/20 flex items-center justify-center px-3 py-6 sm:px-5 sm:py-10 lg:px-8">
       <div className="w-full max-w-md animate-in fade-in duration-500">
+        {/* Error Popup */}
+        {showErrorPopup && error && (
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-md animate-in slide-in-from-top-4 duration-300">
+            <div className="mx-3 p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border-2 border-red-300 dark:border-red-700 shadow-2xl">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-6 h-6 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold text-red-800 dark:text-red-200">
+                    Login Gagal
+                  </p>
+                  <p className="text-sm text-red-700 dark:text-red-300 mt-1">
+                    {error}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowErrorPopup(false)}
+                  className="p-1 text-red-400 hover:text-red-600 dark:hover:text-red-200 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Brand Header */}
         <div className="mb-6 space-y-2 text-center sm:mb-8 sm:space-y-3">
           <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-emerald-600 to-emerald-500 shadow-[0_10px_30px_rgba(16,185,129,0.3)] dark:shadow-[0_10px_30px_rgba(16,185,129,0.4)] sm:h-16 sm:w-16">
@@ -284,14 +317,6 @@ const LoginPage = () => {
               </button>
             </div>
           </div>
-
-          {error && (
-            <div className="p-4 rounded-xl bg-red-50/50 border border-red-200/50 dark:bg-red-950/20 dark:border-red-800/50">
-              <p className="text-sm text-red-700 dark:text-red-300 font-medium">
-                {error}
-              </p>
-            </div>
-          )}
 
           <button
             type="submit"
