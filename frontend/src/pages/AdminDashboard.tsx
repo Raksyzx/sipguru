@@ -194,7 +194,7 @@ const AdminDashboard = () => {
   const [generatingId, setGeneratingId] = useState<string | null>(null);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrPanel, setQrPanel] = useState<"qr" | "rooms">("qr");
-  const [qrFilters, setQrFilters] = useState({ jurusanId: "", gradeId: "", dayOfWeek: "" });
+  const [qrFilters, setQrFilters] = useState({ search: "", jurusanId: "", gradeId: "", dayOfWeek: "" });
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
 
@@ -1336,73 +1336,94 @@ const AdminDashboard = () => {
                       Pilih jadwal kelas untuk generate token QR. Token berlaku 30 detik.
                     </p>
                   </div>
-                  {/* Filter Section */}
-                  <div className="mb-4 glass-card-light p-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {/* Search & Filter - same style as Jadwal Kelas tab */}
+                  <div className="mb-4 glass-card-light p-3 sm:p-4">
+                    <div className="space-y-3">
+                      {/* Search Bar */}
                       <div className="relative">
-                        <label htmlFor="qr-jurusan-filter" className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
-                          Jurusan
-                        </label>
-                        <select
-                          id="qr-jurusan-filter"
-                          value={qrFilters.jurusanId}
-                          onChange={(e) => setQrFilters({ ...qrFilters, jurusanId: e.target.value })}
-                          className="w-full min-h-[40px] px-3 py-2 pr-8 text-sm rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-stone-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 outline-none appearance-none"
-                        >
-                          <option value="">Semua Jurusan</option>
-                          {jurusanList.map((j) => (
-                            <option key={j.id} value={j.id}>{j.name} ({j.code})</option>
-                          ))}
-                        </select>
-                        <ChevronDown className="w-4 h-4 text-gray-500 absolute right-2.5 top-[2.15rem] -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          placeholder="Cari kelas, mapel, atau guru..."
+                          value={qrFilters.search}
+                          onChange={(e) => setQrFilters({ ...qrFilters, search: e.target.value })}
+                          className="w-full min-h-[40px] px-4 py-2 pl-10 text-sm rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-stone-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 outline-none"
+                        />
+                        <svg className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
                       </div>
-                      <div className="relative">
-                        <label htmlFor="qr-grade-filter" className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
-                          Kelas
-                        </label>
-                        <select
-                          id="qr-grade-filter"
-                          value={qrFilters.gradeId}
-                          onChange={(e) => setQrFilters({ ...qrFilters, gradeId: e.target.value })}
-                          className="w-full min-h-[40px] px-3 py-2 pr-8 text-sm rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-stone-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 outline-none appearance-none"
-                        >
-                          <option value="">Semua Kelas</option>
-                          {grades.filter((g) => !qrFilters.jurusanId || g.jurusan_id === qrFilters.jurusanId).map((g) => (
-                            <option key={g.id} value={g.id}>{g.name}</option>
-                          ))}
-                        </select>
-                        <ChevronDown className="w-4 h-4 text-gray-500 absolute right-2.5 top-[2.15rem] -translate-y-1/2 pointer-events-none" />
-                      </div>
-                      <div className="relative">
-                        <label htmlFor="qr-day-filter" className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
-                          Hari
-                        </label>
-                        <select
-                          id="qr-day-filter"
-                          value={qrFilters.dayOfWeek}
-                          onChange={(e) => setQrFilters({ ...qrFilters, dayOfWeek: e.target.value })}
-                          className="w-full min-h-[40px] px-3 py-2 pr-8 text-sm rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-stone-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 outline-none appearance-none"
-                        >
-                          <option value="">Semua Hari</option>
-                          <option value="Senin">Senin</option>
-                          <option value="Selasa">Selasa</option>
-                          <option value="Rabu">Rabu</option>
-                          <option value="Kamis">Kamis</option>
-                          <option value="Jumat">Jumat</option>
-                          <option value="Sabtu">Sabtu</option>
-                          <option value="Minggu">Minggu</option>
-                        </select>
-                        <ChevronDown className="w-4 h-4 text-gray-500 absolute right-2.5 top-[2.15rem] -translate-y-1/2 pointer-events-none" />
+                      {/* Filter Dropdowns */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div className="relative">
+                          <label htmlFor="qr-jurusan-filter" className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+                            Jurusan
+                          </label>
+                          <select
+                            id="qr-jurusan-filter"
+                            value={qrFilters.jurusanId}
+                            onChange={(e) => setQrFilters({ ...qrFilters, jurusanId: e.target.value })}
+                            className="w-full min-h-[40px] px-3 py-2 pr-8 text-sm rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-stone-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 outline-none appearance-none"
+                          >
+                            <option value="">Semua Jurusan</option>
+                            {jurusanList.map((j) => (
+                              <option key={j.id} value={j.id}>{j.name} ({j.code})</option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-4 h-4 text-gray-500 absolute right-2.5 top-[2.15rem] -translate-y-1/2 pointer-events-none" />
+                        </div>
+                        <div className="relative">
+                          <label htmlFor="qr-grade-filter" className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+                            Kelas
+                          </label>
+                          <select
+                            id="qr-grade-filter"
+                            value={qrFilters.gradeId}
+                            onChange={(e) => setQrFilters({ ...qrFilters, gradeId: e.target.value })}
+                            className="w-full min-h-[40px] px-3 py-2 pr-8 text-sm rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-stone-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 outline-none appearance-none"
+                          >
+                            <option value="">Semua Kelas</option>
+                            {grades.filter((g) => !qrFilters.jurusanId || g.jurusan_id === qrFilters.jurusanId).map((g) => (
+                              <option key={g.id} value={g.id}>{g.name}</option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-4 h-4 text-gray-500 absolute right-2.5 top-[2.15rem] -translate-y-1/2 pointer-events-none" />
+                        </div>
+                        <div className="relative">
+                          <label htmlFor="qr-day-filter" className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+                            Hari
+                          </label>
+                          <select
+                            id="qr-day-filter"
+                            value={qrFilters.dayOfWeek}
+                            onChange={(e) => setQrFilters({ ...qrFilters, dayOfWeek: e.target.value })}
+                            className="w-full min-h-[40px] px-3 py-2 pr-8 text-sm rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-stone-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 outline-none appearance-none"
+                          >
+                            <option value="">Semua Hari</option>
+                            <option value="Senin">Senin</option>
+                            <option value="Selasa">Selasa</option>
+                            <option value="Rabu">Rabu</option>
+                            <option value="Kamis">Kamis</option>
+                            <option value="Jumat">Jumat</option>
+                            <option value="Sabtu">Sabtu</option>
+                            <option value="Minggu">Minggu</option>
+                          </select>
+                          <ChevronDown className="w-4 h-4 text-gray-500 absolute right-2.5 top-[2.15rem] -translate-y-1/2 pointer-events-none" />
+                        </div>
                       </div>
                     </div>
                   </div>
                   <div className="grid gap-3 max-h-96 overflow-y-auto">
                     {gradeSchedules.filter((s) => {
+                      const query = qrFilters.search.toLowerCase();
+                      const matchesSearch = !query ||
+                        (s.grade_name && s.grade_name.toLowerCase().includes(query)) ||
+                        (s.subject_name && s.subject_name.toLowerCase().includes(query)) ||
+                        (s.teacher_name && s.teacher_name.toLowerCase().includes(query));
                       const gradeJurusanId = grades.find((g) => g.id === s.grade_id)?.jurusan_id;
                       const matchesJurusan = !qrFilters.jurusanId || gradeJurusanId === qrFilters.jurusanId;
                       const matchesGrade = !qrFilters.gradeId || s.grade_id === qrFilters.gradeId;
                       const matchesDay = !qrFilters.dayOfWeek || (s.day_of_week || "").trim().toLowerCase() === qrFilters.dayOfWeek.trim().toLowerCase();
-                      return matchesJurusan && matchesGrade && matchesDay;
+                      return matchesSearch && matchesJurusan && matchesGrade && matchesDay;
                     }).sort((a, b) => a.start_time.localeCompare(b.start_time)).map((s) => (
                       <div key={s.id} className="flex flex-col gap-3 rounded-xl bg-gray-50 p-3 dark:bg-white/5 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
@@ -1432,11 +1453,16 @@ const AdminDashboard = () => {
 
                     {/* Empty state when filter active */}
                     {gradeSchedules.filter((s) => {
+                      const query = qrFilters.search.toLowerCase();
+                      const matchesSearch = !query ||
+                        (s.grade_name && s.grade_name.toLowerCase().includes(query)) ||
+                        (s.subject_name && s.subject_name.toLowerCase().includes(query)) ||
+                        (s.teacher_name && s.teacher_name.toLowerCase().includes(query));
                       const gradeJurusanId = grades.find((g) => g.id === s.grade_id)?.jurusan_id;
                       const matchesJurusan = !qrFilters.jurusanId || gradeJurusanId === qrFilters.jurusanId;
                       const matchesGrade = !qrFilters.gradeId || s.grade_id === qrFilters.gradeId;
                       const matchesDay = !qrFilters.dayOfWeek || (s.day_of_week || "").trim().toLowerCase() === qrFilters.dayOfWeek.trim().toLowerCase();
-                      return matchesJurusan && matchesGrade && matchesDay;
+                      return matchesSearch && matchesJurusan && matchesGrade && matchesDay;
                     }).length === 0 && (
                       <p className="rounded-xl bg-gray-50 p-4 text-sm text-gray-600 dark:bg-white/5 dark:text-gray-400">
                         Tidak ada jadwal yang cocok dengan filter yang dipilih.
@@ -3047,7 +3073,7 @@ const AdminDashboard = () => {
                     >
                       <option value="">Pilih Ruangan (opsional)</option>
                       {rooms.map((r) => (
-                        <option key={r.id} value={r.id}>{r.name}</option>
+                        <option key={r.id} value={r.id}>{r.name} ({r.room_code})</option>
                       ))}
                     </select>
                   </div>
