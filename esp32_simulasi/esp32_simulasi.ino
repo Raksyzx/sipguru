@@ -812,15 +812,15 @@ void displayPreClass() {
       
       // Room code
       tft.setCursor(infoX, infoY + lineHeight);
-      tft.print("Ruangan: " + ROOM_CODE);
+      tft.print(ROOM_CODE);
       
       // Mapel
       tft.setCursor(infoX, infoY + lineHeight * 2);
-      tft.print("Mapel: " + fitText(currentSchedule.subject_name, 22));
+      tft.print(fitText(currentSchedule.subject_name, 22));
       
       // Guru
       tft.setCursor(infoX, infoY + lineHeight * 3);
-      tft.print("Guru: " + fitText(currentSchedule.teacher_name, 22));
+      tft.print(fitText(currentSchedule.teacher_name, 22));
       
       // Jam
       tft.setCursor(infoX, infoY + lineHeight * 4);
@@ -870,15 +870,15 @@ void displayClassActive() {
       
       // Room code
       tft.setCursor(infoX, infoY + lineHeight);
-      tft.print("Ruangan: " + ROOM_CODE);
+      tft.print(ROOM_CODE);
       
       // Mapel
       tft.setCursor(infoX, infoY + lineHeight * 2);
-      tft.print("Mapel: " + fitText(currentSchedule.subject_name, 22));
+      tft.print(fitText(currentSchedule.subject_name, 22));
       
       // Guru
       tft.setCursor(infoX, infoY + lineHeight * 3);
-      tft.print("Guru: " + fitText(currentSchedule.teacher_name, 22));
+      tft.print(fitText(currentSchedule.teacher_name, 22));
       
       // Jam
       tft.setCursor(infoX, infoY + lineHeight * 4);
