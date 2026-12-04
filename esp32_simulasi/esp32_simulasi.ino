@@ -789,18 +789,18 @@ void displayPreClass() {
   tft.fillScreen(COLOR_BG);
   displayHeader();
   
-  // QR di kiri, info di kanan
+  // QR di kiri, info di kanan - QR lebih besar
   if (qrShowable()) {
-    int qrSize = 180;  // QR 180x180px
-    int qrX = 10;
-    int qrY = 35;
+    int qrSize = 200;  // QR 200x200px (dari 180)
+    int qrX = 8;       // Margin kiri lebih kecil
+    int qrY = 30;      // Margin atas lebih kecil
     
     int usedPx = 0;
     if (drawQRCode(currentQRToken, qrX, qrY, qrSize, qrSize, &usedPx)) {
       // Panel info di kanan QR
-      int infoX = qrX + qrSize + 10;
-      int infoY = 50;
-      int lineHeight = 18;
+      int infoX = qrX + qrSize + 8;  // Jarak lebih dekat
+      int infoY = 45;
+      int lineHeight = 16;  // Line height lebih rapat
       
       tft.setTextSize(2);
       tft.setTextColor(COLOR_OK);
@@ -816,20 +816,20 @@ void displayPreClass() {
       
       // Mapel
       tft.setCursor(infoX, infoY + lineHeight * 2);
-      tft.print(fitText(currentSchedule.subject_name, 22));
+      tft.print(fitText(currentSchedule.subject_name, 20));
       
       // Guru
       tft.setCursor(infoX, infoY + lineHeight * 3);
-      tft.print(fitText(currentSchedule.teacher_name, 22));
+      tft.print(fitText(currentSchedule.teacher_name, 20));
       
       // Jam
       tft.setCursor(infoX, infoY + lineHeight * 4);
-      tft.print(currentSchedule.start_time + " - " + currentSchedule.end_time);
+      tft.print(currentSchedule.start_time + "-" + currentSchedule.end_time);
       
       // Countdown refresh
       tft.setTextColor(COLOR_WARN);
       tft.setCursor(infoX, infoY + lineHeight * 6);
-      tft.print("Refresh: " + String(qrCountdown) + "s");
+      tft.print(String(qrCountdown) + "s");
       
       displayFooter();
       return;
@@ -848,16 +848,16 @@ void displayClassActive() {
   qrOnScreen = false;
 
   if (qrShowable()) {
-    int qrSize = 180;  // QR 180x180px
-    int qrX = 10;
-    int qrY = 35;
+    int qrSize = 200;  // QR 200x200px (dari 180)
+    int qrX = 8;       // Margin kiri lebih kecil
+    int qrY = 30;      // Margin atas lebih kecil
     
     int usedPx = 0;
     if (drawQRCode(currentQRToken, qrX, qrY, qrSize, qrSize, &usedPx)) {
       // Panel info di kanan QR
-      int infoX = qrX + qrSize + 10;
-      int infoY = 50;
-      int lineHeight = 18;
+      int infoX = qrX + qrSize + 8;  // Jarak lebih dekat
+      int infoY = 45;
+      int lineHeight = 16;  // Line height lebih rapat
       bool isExit = (qrTokenType == "exit");
       
       tft.setTextSize(2);
@@ -874,20 +874,20 @@ void displayClassActive() {
       
       // Mapel
       tft.setCursor(infoX, infoY + lineHeight * 2);
-      tft.print(fitText(currentSchedule.subject_name, 22));
+      tft.print(fitText(currentSchedule.subject_name, 20));
       
       // Guru
       tft.setCursor(infoX, infoY + lineHeight * 3);
-      tft.print(fitText(currentSchedule.teacher_name, 22));
+      tft.print(fitText(currentSchedule.teacher_name, 20));
       
       // Jam
       tft.setCursor(infoX, infoY + lineHeight * 4);
-      tft.print(currentSchedule.start_time + " - " + currentSchedule.end_time);
+      tft.print(currentSchedule.start_time + "-" + currentSchedule.end_time);
       
       // Countdown refresh
       tft.setTextColor(COLOR_WARN);
       tft.setCursor(infoX, infoY + lineHeight * 6);
-      tft.print("Refresh: " + String(qrCountdown) + "s");
+      tft.print(String(qrCountdown) + "s");
       
       displayFooter();
       return;
