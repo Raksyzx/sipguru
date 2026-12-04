@@ -425,14 +425,20 @@ async def last_scan(room_code: str):
         active_schedule_ids = set()
     
     # Find first scan that belongs to an active schedule
+    # CRITICAL: Scan without schedule_id is INVALID (old data before schema migration)
+    # Only accept scans that have schedule_id AND that schedule is currently active
     latest = None
     for log in logs:
         log_sid = log.get("schedule_id")
-        if not log_sid or log_sid in active_schedule_ids:
+        if log_sid and log_sid in active_schedule_ids:
             latest = log
+            print(f"[LAST_SCAN] Found valid scan for active schedule: {log_sid}")
             break
+        elif log_sid:
+            print(f"[LAST_SCAN] Skipping scan for inactive schedule: {log_sid}")
     
     if not latest:
+        print(f"[LAST_SCAN] No valid scan found for active schedules: {active_schedule_ids}")
         return {"has_scanned": False, "teacher_name": None, "scan_time": None}
     
     teacher_id = latest.get("teacher_id", "")
