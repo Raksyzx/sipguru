@@ -72,8 +72,6 @@ def session_context(db, schedule_id, token_type, lateness_minutes=0):
 
 def enrich_record(record):
     # A flattened server-side record can safely pass through enrichment again.
-    if "attendance_context" not in record and "schedule_id" in record:
-        return record
     context = record.pop("attendance_context", None) or {}
     if isinstance(context, str):
         try:
@@ -84,7 +82,7 @@ def enrich_record(record):
         context = {}
     for field in CATEGORY_FIELDS:
         record[field] = context.get(field)
-    record["schedule_id"] = context.get("schedule_id")
+    record["schedule_id"] = context.get("schedule_id") or record.get("schedule_id")
     record["token_type"] = context.get("token_type")
     record["lateness_minutes"] = context.get("lateness_minutes", record.get("lateness_minutes")) or 0
     record["start_time"] = context.get("start_time")
