@@ -558,10 +558,11 @@ class SupabaseClient:
         client = self._get_client()
         logs, offset, size = [], 0, 500
         while True:
-            # FIX: Correct PostgREST .or_() syntax - use () for grouping, not and()
+            # PostgREST requires and() for nested grouping within .or_()
+            # Syntax: .or_("field.is.null,and(cond1,cond2),and(cond3,cond4)")
             result = (client.table("attendance_logs").select("*")
                       .eq("teacher_id", teacher_id).in_("status", ["on_time", "late"])
-                      .or_(f"checkout_time.is.null,(created_at.gte.{start},created_at.lt.{end}),(checkout_time.gte.{start},checkout_time.lt.{end})")
+                      .or_(f"checkout_time.is.null,and(created_at.gte.{start},created_at.lt.{end}),and(checkout_time.gte.{start},checkout_time.lt.{end})")
                       .order("created_at").order("id").range(offset, offset + size - 1).execute())
             page = result.data or []
             logs.extend(page)
