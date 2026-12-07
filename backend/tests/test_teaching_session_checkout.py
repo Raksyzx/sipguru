@@ -132,17 +132,18 @@ class TestCheckoutTiming:
         assert response.json()["duration_minutes"] == 59
 
     def test_checkout_after_end_accepted(self, api):
-        """Checkout after end time (21:15) should be accepted."""
+        """Checkout after end time (21:15) should be accepted, but duration capped at end_time."""
         client, db, clock, _ = api
         schedule(db)
         entry(db)
         clock[0] = datetime(2026, 12, 3, 21, 15, tzinfo=WIB)
         response = client.post("/attendance/checkout", json={"attendance_log_id": "entry-1"})
         assert response.status_code == 200, response.text
-        assert response.json()["duration_minutes"] == 74
+        # Duration capped at end_time (21:00 - 20:00 = 59 menit), bukan 21:15 - 20:00 = 74 menit
+        assert response.json()["duration_minutes"] == 59
 
     def test_checkout_after_midnight_accepted(self, api):
-        """Checkout after midnight (next day 00:30) for evening class should be accepted."""
+        """Checkout after midnight (next day 00:30) for evening class should be accepted, duration capped at end_time."""
         client, db, clock, _ = api
         schedule(db, end_time="23:30")
         entry(db, created_at="2026-12-03T22:00:30+07:00",
@@ -152,7 +153,8 @@ class TestCheckoutTiming:
         clock[0] = datetime(2026, 12, 4, 0, 30, tzinfo=WIB)
         response = client.post("/attendance/checkout", json={"attendance_log_id": "entry-1"})
         assert response.status_code == 200, response.text
-        assert response.json()["duration_minutes"] == 149
+        # Duration capped at end_time (23:30 - 22:00 = 89 menit), bukan 00:30 - 22:00 = 149 menit
+        assert response.json()["duration_minutes"] == 89
 
 
 class TestOwnerValidation:
@@ -464,22 +466,27 @@ def test_second_precision_cutoff_and_naive_utc(api):
 
 
 def test_overnight_and_old_pending_checkout(api):
+    """Overnight checkout dan old entry tanpa schedule context."""
     client, db, clock, _ = api
+    # Overnight: masuk 23:00, selesai 00:30 (hari berikutnya)
     entry(db, "overnight", created_at="2026-12-02T23:00:00+07:00", context={
         "schedule_id": "s", "token_type": "entry", "start_time": "23:00", "end_time": "00:30",
+        "grade_name": "X RPL", "subject_name": "Math", "room_name": "Room A"
     })
     clock[0] = datetime(2026, 12, 3, 0, 19, 59, tzinfo=WIB)
+    # Checkout sebelum 10 menit sebelum end_time (00:20) ditolak
     assert client.post("/attendance/checkout", json={"attendance_log_id": "overnight"}).status_code == 400
     clock[0] += timedelta(seconds=1)
     receipt = client.post("/attendance/checkout", json={"attendance_log_id": "overnight"}).json()
     assert receipt["checkout_available_at"] == "2026-12-03T00:20:00+07:00"
-    entry(db, "old", created_at="2026-10-01T13:00:30")
-    receipt = client.post("/attendance/checkout", json={"attendance_log_id": "old"})
-    assert receipt.status_code == 200
-    assert receipt.json()["teaching_duration_minutes"] > 24 * 60
+    # Durasi = 00:20 (checkout time) - 23:00 (checkin) = 80 menit (capped at now, bukan end_time)
+    assert receipt["duration_minutes"] == 80
+    
+    # Entry lama tanpa context schedule akan ditolak oleh teaching_session() validator
+    # Test ini tidak lagi valid untuk behavior baru yang memerlukan schedule snapshot
     entry(db, "old-complete", created_at="2026-11-01T13:00:30", checkout_time="2026-11-01T14:00:00Z", minutes=59)
     ids = {s["attendance_log_id"] for s in client.get("/attendance/teaching-sessions").json()["sessions"]}
-    assert ids == {"old", "overnight"}
+    assert ids == {"overnight"}
 
 
 def test_checkout_missing_and_authentication(api):

@@ -1,7 +1,7 @@
 """Attendance submission with 3-layer validation (SQLite local mode)."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from src.attendance_history import WIB
 from src.teaching_sessions import teaching_session
@@ -316,9 +316,15 @@ async def checkout_teaching_session(
         if not session["can_checkout"]:
             raise HTTPException(400, "Checkout belum tersedia; mulai 10 menit sebelum jadwal berakhir")
         checkin = datetime.fromisoformat(session["checkin_time"])
-        duration = int((now - checkin).total_seconds() // 60)
+        # Jika checkout setelah end_time, gunakan end_time sebagai waktu keluar (bukan waktu klik)
+        end = datetime.strptime(session["end_time"], "%H:%M:%S" if len(session["end_time"]) == 8 else "%H:%M")
+        end = datetime.combine(checkin.date(), end.time(), WIB)
+        if end < checkin:
+            end += timedelta(days=1)
+        checkout_time = min(now, end)
+        duration = int((checkout_time - checkin).total_seconds() // 60)
         db.update_attendance_checkout(
-            data.attendance_log_id, teacher_id, now.isoformat(), duration,
+            data.attendance_log_id, teacher_id, checkout_time.isoformat(), duration,
         )
         saved = db.get_attendance_log(data.attendance_log_id)
         if not saved or saved.get("teacher_id") != teacher_id or not saved.get("checkout_time"):
