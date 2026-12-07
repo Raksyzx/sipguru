@@ -19,6 +19,11 @@ def teaching_session(log, now):
     if not isinstance(created, str) or not re.search(r"[T ]\d{2}:\d{2}:\d{2}", created):
         raise ValueError("Waktu presensi tidak valid")
     checkin = attendance_time(created)
+    # Ensure now is timezone-aware in WIB for comparison
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=WIB)
+    else:
+        now = now.astimezone(WIB)
     if checkin > now:
         raise ValueError("Waktu presensi berada di masa depan")
     times = []

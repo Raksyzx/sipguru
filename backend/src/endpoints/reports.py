@@ -97,17 +97,25 @@ async def get_attendance_sessions(
     return {"sessions": build_sessions(report["records"]), "summary": report["summary"]}
 
 
-HEADERS = ["Tanggal", "Waktu (WIB)", "NIP", "Nama Guru", "Jurusan", "Kelas", "Mata Pelajaran", "Ruangan", "Status", "Keterlambatan (menit)"]
+HEADERS = [
+    "Tanggal", "Waktu (WIB)", "NIP", "Nama Guru", "Jurusan", "Kelas",
+    "Mata Pelajaran", "Ruangan", "Status", "Keterlambatan (menit)",
+    "Waktu Checkout (WIB)", "Durasi Mengajar (menit)",
+]
 
 
 def _export_rows(report):
     for record in report["records"]:
         created = attendance_time(record["created_at"])
+        checkout = record.get("checkout_time")
+        duration = record.get("teaching_duration_minutes")
         yield [
-            created.date().isoformat(), created.strftime("%H:%M"), record.get("nip") or "",
+            created.date().isoformat(), created.strftime("%H:%M:%S"), record.get("nip") or "",
             record.get("teacher_name") or "", record.get("jurusan_name") or "-",
             record.get("grade_name") or "-", record.get("subject_name") or "-",
             record.get("room_name") or "", record["status"], record.get("lateness_minutes") or 0,
+            attendance_time(checkout).strftime("%Y-%m-%d %H:%M:%S") if checkout else "",
+            duration if duration is not None else "",
         ]
 
 
@@ -160,13 +168,13 @@ async def export_attendance_excel(
     for cell in sheet[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="064E3B")
-    for index, width in enumerate([14, 14, 20, 28, 28, 22, 32, 24, 16, 24], 1):
+    for index, width in enumerate([14, 14, 20, 28, 28, 22, 32, 24, 16, 24, 22, 22], 1):
         sheet.column_dimensions[get_column_letter(index)].width = width
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
     summary = workbook.create_sheet("Ringkasan")
     summary.append(["Periode", f"{report['start_date']} s/d {report['end_date']}"])
-    for label, field in [("Total Absensi", "total"), ("Tepat Waktu", "on_time"), ("Terlambat", "late"), ("Rate Tepat Waktu (%)", "attendance_rate")]:
+    for label, field in [("Total Absensi", "total"), ("Tepat Waktu", "on_time"), ("Terlambat", "late"), ("Rate Tepat Waktu (%)", "attendance_rate"), ("Total Durasi Mengajar (menit)", "total_teaching_minutes")]:
         summary.append([label, report["summary"][field]])
     summary.column_dimensions["A"].width = 26
     summary.column_dimensions["B"].width = 30
@@ -198,7 +206,10 @@ async def export_attendance_pdf(
     ]
     rows = [[Paragraph(escape(value), header) for value in HEADERS]]
     rows.extend([[Paragraph(escape(str(value)), body) for value in row] for row in _export_rows(report)])
-    widths = [58, 42, 68, 102, 98, 75, 112, 93, 62, 35]
+    column_weights = [56, 52, 65, 85, 85, 48, 85, 65, 42, 63, 80, 56]
+    # SimpleDocTemplate's frame has 6pt padding on each side, inside the margins.
+    frame_width = document.width - 12
+    widths = [weight * frame_width / sum(column_weights) for weight in column_weights]
     table = LongTable(rows, colWidths=widths, repeatRows=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#064e3b")),
