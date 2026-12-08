@@ -31,6 +31,21 @@ class ValidateQRRequest(BaseModel):
     room_id: str
 
 
+def _device_token_window(schedule):
+    from datetime import datetime
+    from src.attendance_history import WIB
+
+    now = datetime.now(WIB)
+    weekdays = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
+    if schedule.get("day_of_week") != weekdays[now.weekday()]:
+        raise HTTPException(status_code=400, detail="Jadwal bukan untuk hari ini")
+    end = datetime.combine(now.date(), datetime.strptime(schedule["end_time"], "%H:%M").time(), WIB)
+    remaining = int((end - now).total_seconds())
+    if remaining <= 0:
+        raise HTTPException(status_code=400, detail="Jadwal sudah selesai")
+    return now, min(settings.QR_EXPIRY_SECONDS, remaining)
+
+
 @router.post("/esp32/token")
 async def generate_esp32_token(data: ESP32TokenRequest):
     """Generate SHORT QR token for ESP32 device (no auth required - device trusts backend)"""
@@ -52,7 +67,7 @@ async def generate_esp32_token(data: ESP32TokenRequest):
         raise HTTPException(status_code=400, detail="Schedule must have a room")
     
     # Generate SHORT token (~50 chars) for fast QR scanning
-    expiry = settings.QR_EXPIRY_SECONDS
+    now, expiry = _device_token_window(schedule)
     token = generate_qr_lookup_id(
         room_id=room_id,
         schedule_id=data.schedule_id,
@@ -62,7 +77,7 @@ async def generate_esp32_token(data: ESP32TokenRequest):
     # Extract short_id from token (second part)
     short_id = token.split(":")[1]
     
-    expires_at = (datetime.now() + timedelta(seconds=expiry)).isoformat()
+    expires_at = (now + timedelta(seconds=expiry)).isoformat()
     
     # Store in qr_tokens table with short_id for fast lookup
     qr_id = db.create_qr_token(
@@ -477,17 +492,24 @@ async def get_room_state(room_code: str):
         today = now_wib.date()
         start_dt = datetime.combine(today, datetime.strptime(start_time, "%H:%M").time()).replace(tzinfo=wib_offset)
         end_dt = datetime.combine(today, datetime.strptime(end_time, "%H:%M").time()).replace(tzinfo=wib_offset)
-        grace_end = end_dt + timedelta(minutes=10)
-
-        now_floor = now_wib.replace(second=0, microsecond=0)
-        match = start_dt <= now_floor <= grace_end
+        # Class activity ends exactly at end_dt; checkout grace must not reopen ENTRY QR.
+        match = start_dt <= now_wib < end_dt
 
         if match:
             current_schedule = schedule
             # Check if entry has been scanned
             qr_tokens = db.get_qr_tokens_by_schedule(schedule["id"])
-            entry_scanned = any(t.get("token_type") == "entry" and t.get("scanned_at") for t in qr_tokens)
-            exit_scanned = any(t.get("token_type") == "exit" and t.get("scanned_at") for t in qr_tokens)
+            from src.attendance_history import attendance_time
+            scanned_types = set()
+            for token in qr_tokens:
+                try:
+                    scanned_at = attendance_time(token["scanned_at"])
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+                if scanned_at.date() == today and scanned_at <= now_wib:
+                    scanned_types.add(token.get("token_type"))
+            entry_scanned = "entry" in scanned_types
+            exit_scanned = "exit" in scanned_types
 
             if exit_scanned:
                 state = "CLASS_ENDED"
@@ -559,6 +581,8 @@ async def generate_auto_qr_token(
         if not room:
             raise HTTPException(status_code=404, detail="Room not found")
 
+        now, expiry = _device_token_window(schedule)
+
         # Generate token
         token = generate_hmac_token(
             room_id=room_id,
@@ -566,12 +590,12 @@ async def generate_auto_qr_token(
             subject_id=schedule.get("subject_id"),
             teacher_id=schedule.get("teacher_id"),
             grade_id=schedule.get("grade_id"),
-            expiry_seconds=settings.QR_EXPIRY_SECONDS,
+            expiry_seconds=expiry,
             secret=settings.JWT_SECRET
         )
 
         # Store in qr_tokens table
-        expires_at = (datetime.now() + timedelta(seconds=settings.QR_EXPIRY_SECONDS)).isoformat()
+        expires_at = (now + timedelta(seconds=expiry)).isoformat()
 
         print(f"[AUTO-TOKEN] Creating token for schedule={schedule_id}, room={room_id}, type={token_type}")
 
@@ -599,8 +623,10 @@ async def generate_auto_qr_token(
             "room_id": room_id,
             "token_type": token_type,
             "expires_at": expires_at,
-            "expires_in": settings.QR_EXPIRY_SECONDS
+            "expires_in": expiry
         }
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"[AUTO-TOKEN] ERROR: {e}")
         print(traceback.format_exc())

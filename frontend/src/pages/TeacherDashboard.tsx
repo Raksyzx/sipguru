@@ -57,8 +57,30 @@ interface LeaveRequest {
   end_time?: string;
 }
 
-const CACHE_TTL = 2 * 60 * 1000; // 2 menit - balance antara performa & data freshness
-const CACHE_TTL_SCHEDULE = 30 * 1000; // 30 detik untuk schedule (sering berubah)
+const CACHE_TTL = 2 * 60 * 1000;
+const CACHE_TTL_SCHEDULE = 30 * 1000;
+const CHECKED_OUT_SESSION_STORAGE_KEY = "sipguru_checked_out_teaching_sessions";
+
+function getCheckedOutSessionIds(): Set<string> {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(CHECKED_OUT_SESSION_STORAGE_KEY) || "[]");
+    return new Set(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberCheckedOutSession(id: string): void {
+  const ids = getCheckedOutSessionIds();
+  ids.add(id);
+  sessionStorage.setItem(CHECKED_OUT_SESSION_STORAGE_KEY, JSON.stringify([...ids]));
+}
+
+function activeTeachingSessions(sessions: TeachingSession[]): TeachingSession[] {
+  const checkedOut = getCheckedOutSessionIds();
+  return sessions.filter((session) => session.checkout_time === null && !checkedOut.has(session.attendance_log_id));
+}
+
 
 const TeacherDashboard = () => {
   const { user } = useAuth();
@@ -96,17 +118,11 @@ const TeacherDashboard = () => {
       const serverTime = Date.parse(result.server_time);
       if (Number.isFinite(serverTime)) serverOffset.current = serverTime - Date.now();
       setSessionNow(Date.now() + serverOffset.current);
-      setTeachingSessions(result.sessions);
+      setTeachingSessions(activeTeachingSessions(result.sessions));
       setSessionsError("");
     } catch (error: unknown) {
       if (!signal?.aborted && request === sessionRequest.current) {
-        const isHttpError =
-          typeof error === "object" &&
-          error !== null &&
-          "response" in error &&
-          typeof (error as { response?: { status?: number } }).response?.status === "number" &&
-          ((error as { response?: { status?: number } }).response?.status ?? 0) >= 500;
-        setSessionsError(isHttpError ? "Gagal memuat sesi mengajar. Coba lagi untuk memperbarui status." : "");
+        setSessionsError("Gagal memuat sesi mengajar. Coba lagi untuk memperbarui status.");
         setTeachingSessions([]);
       }
     } finally {
@@ -214,7 +230,8 @@ const TeacherDashboard = () => {
       const result = await checkoutTeachingSession(session.attendance_log_id, session.schedule_id);
       ++sessionRequest.current;
       setSessionsLoading(false);
-      setTeachingSessions(previous => previous.filter(item => item.attendance_log_id !== result.attendance_log_id));
+      setTeachingSessions((prev) => activeTeachingSessions(prev.filter((item) => item.attendance_log_id !== result.attendance_log_id)));
+      rememberCheckedOutSession(result.attendance_log_id);
       setCheckoutMessage(`Keluar berhasil. Durasi mengajar: ${result.duration_minutes} menit.`);
       void loadHistory();
     } catch (error: unknown) {
@@ -277,9 +294,10 @@ const TeacherDashboard = () => {
   useEffect(() => {
     const handleSessionsUpdate = (event: Event) => {
       const customEvent = event as CustomEvent<TeachingSession[]>;
-      const sessions = customEvent.detail;
+      const sessions = activeTeachingSessions(customEvent.detail || []);
+      ++sessionRequest.current;
       // If event carries empty sessions, reload from API to ensure data is fresh
-      if (!sessions || sessions.length === 0) {
+      if (sessions.length === 0) {
         void loadTeachingSessions(controllerRef.current.signal);
         return;
       }
@@ -477,8 +495,7 @@ const TeacherDashboard = () => {
           </div>
         )}
 
-        {/* Section "Jadwal Berjalan" hanya muncul jika ada session aktif - hilang setelah checkout */}
-        {teachingSessions.length > 0 && (
+        {teachingSessions.length > 0 || sessionsLoading || sessionsError || checkoutMessage || checkoutError ? (
           <section aria-labelledby="teaching-sessions-heading" className="glass-card-light space-y-3 p-4 sm:p-5">
             <h3 id="teaching-sessions-heading" className="text-base font-semibold text-gray-900 dark:text-white sm:text-lg">Jadwal Berjalan</h3>
             {sessionsLoading && <p role="status" className="text-sm text-gray-600 dark:text-gray-300">Memuat…</p>}
@@ -494,7 +511,7 @@ const TeacherDashboard = () => {
             {checkoutMessage && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{checkoutMessage}</p>}
             {checkoutError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{checkoutError}</p>}
           </section>
-        )}
+        ) : null}
 
         {/* Jadwal Hari Ini */}
         {loading ? (

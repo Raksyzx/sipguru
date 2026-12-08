@@ -65,6 +65,15 @@ struct ScheduleData {
   String end_time;
 };
 
+void parseScheduleData(JsonObject sched, ScheduleData& schedule) {
+  schedule.id = sched["id"] | "";
+  schedule.subject_name = sched["subject_name"] | "";
+  schedule.teacher_name = sched["teacher_name"] | "";
+  schedule.grade_name = sched["grade_name"] | "";
+  schedule.start_time = sched["start_time"] | "";
+  schedule.end_time = sched["end_time"] | "";
+}
+
 RoomState currentState = STATE_IDLE;
 ScheduleData currentSchedule;
 ScheduleData nextSchedule;
@@ -105,10 +114,10 @@ String getCurrentTimeStr() {
 
 bool isTimePast(const String& targetTime) {
   if (targetTime.length() < 5) return false;
-  
+
   int targetHour = targetTime.substring(0, 2).toInt();
   int targetMin = targetTime.substring(3, 5).toInt();
-  
+
   if (rtcAvailable) {
     DateTime utc = rtc.now();
     time_t utc_epoch = utc.unixtime();
@@ -120,6 +129,59 @@ bool isTimePast(const String& targetTime) {
     struct tm* tm_now = localtime(&now);
     return (tm_now->tm_hour > targetHour) || (tm_now->tm_hour == targetHour && tm_now->tm_min >= targetMin);
   }
+}
+
+int timeStringToMinutes(const String& value) {
+  if (value.length() < 5) return -1;
+  int hour = value.substring(0, 2).toInt();
+  int minute = value.substring(3, 5).toInt();
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return -1;
+  return hour * 60 + minute;
+}
+
+int currentMinutesOfDay() {
+  if (rtcAvailable) {
+    DateTime utc = rtc.now();
+    time_t utc_epoch = utc.unixtime();
+    time_t wib_epoch = utc_epoch + 25200;
+    struct tm* tm_wib = localtime(&wib_epoch);
+    return tm_wib->tm_hour * 60 + tm_wib->tm_min;
+  }
+
+  time_t now = time(nullptr);
+  if (now <= 1000000000) return -1;
+  struct tm* tm_now = localtime(&now);
+  return tm_now->tm_hour * 60 + tm_now->tm_min;
+}
+
+bool scheduleHasEnded(const ScheduleData& schedule, int nowMinutes) {
+  int endMinutes = timeStringToMinutes(schedule.end_time);
+  return nowMinutes >= 0 && endMinutes >= 0 && nowMinutes >= endMinutes;
+}
+
+bool scheduleWindowOpen(const ScheduleData& schedule, int nowMinutes) {
+  int startMinutes = timeStringToMinutes(schedule.start_time);
+  int endMinutes = timeStringToMinutes(schedule.end_time);
+  return nowMinutes >= 0 && startMinutes >= 0 && endMinutes > startMinutes &&
+         nowMinutes >= startMinutes && nowMinutes < endMinutes;
+}
+
+void clearQRToken() {
+  currentQRToken = "";
+  qrTokenType = "";
+  hasValidToken = false;
+  tokenGeneratedAt = 0;
+  lastQRRefreshTime = 0;
+  qrCountdown = 0;
+}
+
+bool enforceScheduleEnd() {
+  if (currentSchedule.id.length() == 0 ||
+      !scheduleHasEnded(currentSchedule, currentMinutesOfDay())) return false;
+  currentState = STATE_CLASS_ENDED;
+  teacherScanned = false;
+  clearQRToken();
+  return true;
 }
 
 // ==================== WiFi ====================
@@ -155,18 +217,18 @@ void syncNTP() {
   configTime(25200, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
   time_t now = time(nullptr);
   int attempts = 0;
-  
+
   while (now < 1000000000 && attempts < 20) {
     delay(500);
     now = time(nullptr);
     attempts++;
   }
-  
+
   if (now >= 1000000000) {
     Serial.println("NTP Synced (WIB)!");
     struct tm* tm_wib = localtime(&now);
     Serial.printf("WIB Time: %02d:%02d:%02d\n", tm_wib->tm_hour, tm_wib->tm_min, tm_wib->tm_sec);
-    
+
     if (rtcAvailable) {
       time_t utc = now - 25200;
       DateTime ntp_utc = DateTime(utc);
@@ -187,22 +249,22 @@ String httpGetWithRetry(const String& endpoint) {
     Serial.println("WiFi not connected");
     return "";
   }
-  
+
   for (int attempt = 1; attempt <= MAX_RETRY; attempt++) {
     String protocol = USE_HTTPS ? "https://" : "http://";
     String url = protocol + String(API_HOST) + endpoint;
-    
+
     if (USE_HTTPS) {
       WiFiClientSecure secureClient;
       secureClient.setInsecure();
       HTTPClient http;
-      
+
       if (!http.begin(secureClient, url)) {
         Serial.printf("HTTPClient.begin failed (attempt %d)\n", attempt);
         continue;
       }
       http.setTimeout(10000);
-      
+
       int code = http.GET();
       if (code == 200) {
         String payload = http.getString();
@@ -216,7 +278,7 @@ String httpGetWithRetry(const String& endpoint) {
       HTTPClient http;
       http.begin(url);
       http.setTimeout(10000);
-      
+
       int code = http.GET();
       if (code == 200) {
         String payload = http.getString();
@@ -227,13 +289,13 @@ String httpGetWithRetry(const String& endpoint) {
         http.end();
       }
     }
-    
+
     if (attempt < MAX_RETRY) {
       delay(RETRY_DELAY);
       yield();
     }
   }
-  
+
   return "";
 }
 
@@ -241,23 +303,23 @@ String httpPostWithRetry(const String& endpoint, const String& body = "") {
   if (WiFi.status() != WL_CONNECTED) {
     return "";
   }
-  
+
   for (int attempt = 1; attempt <= MAX_RETRY; attempt++) {
     String protocol = USE_HTTPS ? "https://" : "http://";
     String url = protocol + String(API_HOST) + endpoint;
-    
+
     if (USE_HTTPS) {
       WiFiClientSecure secureClient;
       secureClient.setInsecure();
       HTTPClient http;
-      
+
       if (!http.begin(secureClient, url)) {
         Serial.printf("HTTPClient.begin failed (attempt %d)\n", attempt);
         continue;
       }
       http.addHeader("Content-Type", "application/json");
       http.setTimeout(10000);
-      
+
       int code = http.POST(body);
       if (code == 200 || code == 201) {
         String payload = http.getString();
@@ -272,7 +334,7 @@ String httpPostWithRetry(const String& endpoint, const String& body = "") {
       http.begin(url);
       http.addHeader("Content-Type", "application/json");
       http.setTimeout(10000);
-      
+
       int code = http.POST(body);
       if (code == 200 || code == 201) {
         String payload = http.getString();
@@ -283,13 +345,13 @@ String httpPostWithRetry(const String& endpoint, const String& body = "") {
         http.end();
       }
     }
-    
+
     if (attempt < MAX_RETRY) {
       delay(RETRY_DELAY);
       yield();
     }
   }
-  
+
   return "";
 }
 
@@ -331,21 +393,23 @@ bool checkTeacherScanned() {
 
 // ==================== Room State Polling ====================
 bool fetchRoomState() {
+  enforceScheduleEnd();
+  if (currentState == STATE_TEACHING) return true;
   String response = httpGetWithRetry("/api/qr/room-state/" + ROOM_CODE);
-  
+
   if (response.length() == 0) {
     Serial.println("Failed to fetch room state after retries");
     return false;
   }
-  
+
   StaticJsonDocument<2048> doc;
   DeserializationError err = deserializeJson(doc, response);
-  
+
   if (err) {
     Serial.println("JSON parse error: " + String(err.c_str()));
     return false;
   }
-  
+
   // Don't override TEACHING state from backend
 if (currentState != STATE_TEACHING) {
   const char* stateStr = doc["state"] | "IDLE";
@@ -357,44 +421,38 @@ if (currentState != STATE_TEACHING) {
   else if (strcmp(stateStr, "EARLY_REQUEST") == 0) currentState = STATE_EARLY_REQUEST;
   else currentState = STATE_IDLE;
 }
-  
+
   if (doc.containsKey("current_schedule") && !doc["current_schedule"].isNull()) {
-    JsonObject sched = doc["current_schedule"];
-    currentSchedule.id = sched["id"] | "";
-    currentSchedule.subject_name = sched["subject_name"] | "";
-    currentSchedule.teacher_name = sched["teacher_name"] | "";
-    currentSchedule.grade_name = sched["grade_name"] | "";
-    currentSchedule.start_time = sched["start_time"] | "";
-    currentSchedule.end_time = sched["end_time"] | "";
+    parseScheduleData(doc["current_schedule"].as<JsonObject>(), currentSchedule);
   } else {
-    currentSchedule.id = "";
+    currentSchedule = ScheduleData();
   }
-  
+
   if (doc.containsKey("next_schedule") && !doc["next_schedule"].isNull()) {
-    JsonObject sched = doc["next_schedule"];
-    nextSchedule.id = sched["id"] | "";
-    nextSchedule.subject_name = sched["subject_name"] | "";
-    nextSchedule.start_time = sched["start_time"] | "";
+    parseScheduleData(doc["next_schedule"].as<JsonObject>(), nextSchedule);
   } else {
-    nextSchedule.id = "";
+    nextSchedule = ScheduleData();
   }
-  
-  Serial.printf("State: %d, Current: %s (%s-%s), Next: %s (%s)\n", 
-                currentState, 
+
+  Serial.printf("State: %d, Current: %s (%s-%s), Next: %s (%s)\n",
+                currentState,
                 currentSchedule.subject_name.c_str(),
                 currentSchedule.start_time.c_str(),
                 currentSchedule.end_time.c_str(),
                 nextSchedule.subject_name.c_str(),
                 nextSchedule.start_time.c_str());
-  
+
+  if (enforceScheduleEnd()) return true;
+
   // Force state based on schedule times
-  if (currentState == STATE_IDLE && nextSchedule.id.length() > 0) {
+  if ((currentState == STATE_IDLE || currentState == STATE_CLASS_ENDED) &&
+      nextSchedule.id.length() > 0 && nextSchedule.id != currentSchedule.id) {
     int nextHour = 0, nextMin = 0;
     if (nextSchedule.start_time.length() >= 5) {
       nextHour = nextSchedule.start_time.substring(0, 2).toInt();
       nextMin = nextSchedule.start_time.substring(3, 5).toInt();
     }
-    
+
     int currentHour = 0, currentMin = 0;
     bool timeValid = false;
     if (rtcAvailable) {
@@ -414,23 +472,24 @@ if (currentState != STATE_TEACHING) {
         timeValid = true;
       }
     }
-    
+
     if (timeValid) {
       int currentTotalMin = currentHour * 60 + currentMin;
       int nextTotalMin = nextHour * 60 + nextMin;
-      
-      Serial.printf("[DEBUG] Time check: now=%02d:%02d (%d), next=%02d:%02d (%d), diff=%d min\n", 
+
+      Serial.printf("[DEBUG] Time check: now=%02d:%02d (%d), next=%02d:%02d (%d), diff=%d min\n",
                     currentHour, currentMin, currentTotalMin,
                     nextHour, nextMin, nextTotalMin,
                     currentTotalMin - nextTotalMin);
-      
-      if (currentTotalMin >= nextTotalMin - 2 && currentTotalMin < nextTotalMin) {
+
+      if (timeStringToMinutes(nextSchedule.end_time) > nextTotalMin &&
+          currentTotalMin >= nextTotalMin - 2 && currentTotalMin < nextTotalMin) {
         Serial.println("[DEBUG] Forcing PRE_CLASS based on next schedule time");
         currentState = STATE_PRE_CLASS;
         currentSchedule = nextSchedule;
         currentSchedule.id = nextSchedule.id;
       }
-      else if (currentTotalMin >= nextTotalMin) {
+      else if (scheduleWindowOpen(nextSchedule, currentTotalMin)) {
         Serial.println("[DEBUG] Forcing CLASS_ACTIVE based on schedule time");
         currentState = STATE_CLASS_ACTIVE;
         currentSchedule = nextSchedule;
@@ -438,7 +497,7 @@ if (currentState != STATE_TEACHING) {
       }
     }
   }
-  
+
   return true;
 }
 
@@ -448,29 +507,29 @@ bool fetchAutoToken(const String& scheduleId, const String& type) {
     Serial.println("No schedule ID for token");
     return false;
   }
-  
+
   // Use /api/qr/esp32/token endpoint for short token (~50 chars) - no auth required
   String endpoint = "/api/qr/esp32/token";
   String body = "{\"schedule_id\":\"" + scheduleId + "\",\"room_code\":\"" + ROOM_CODE + "\",\"token_type\":\"" + type + "\"}";
-  
+
   Serial.printf("[TOKEN] POST %s with body: %s\n", endpoint.c_str(), body.c_str());
-  
+
   String response = httpPostWithRetry(endpoint, body);
-  
+
   if (response.length() == 0) {
     Serial.println("Failed to fetch token after retries");
     return false;
   }
-  
+
   StaticJsonDocument<1024> doc;
   DeserializationError err = deserializeJson(doc, response);
-  
+
   if (err) {
     Serial.println("Token JSON error: " + String(err.c_str()));
     Serial.println("Response: " + response);
     return false;
   }
-  
+
   const char* token = doc["token"];
   if (token && strlen(token) > 0) {
     currentQRToken = String(token);
@@ -482,12 +541,12 @@ bool fetchAutoToken(const String& scheduleId, const String& type) {
     Serial.printf("Token received (%s, %d chars): %s...\n", qrTokenType.c_str(), tokenLen, currentQRToken.substring(0, 16).c_str());
     return true;
   }
-  
+
   const char* detail = doc["detail"];
   if (detail) {
     Serial.printf("Backend error: %s\n", detail);
   }
-  
+
   Serial.println("No token in response");
   return false;
 }
@@ -498,21 +557,21 @@ void handleCallback() {
     server.send(405, "application/json", "{\"error\":\"Method not allowed\"}");
     return;
   }
-  
+
   String body = server.arg("plain");
   StaticJsonDocument<512> doc;
   DeserializationError err = deserializeJson(doc, body);
-  
+
   if (err) {
     server.send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
     return;
   }
-  
+
   const char* event = doc["event"];
   if (event && strcmp(event, "qr_generated") == 0) {
     const char* token = doc["token"];
     const char* type = doc["token_type"];
-    
+
     if (token && strlen(token) > 0) {
       currentQRToken = String(token);
       qrTokenType = type ? String(type) : "entry";
@@ -523,12 +582,12 @@ void handleCallback() {
       return;
     }
   }
-  
+
   // NEW: Handle scan callback from backend
   if (event && strcmp(event, "teacher_scanned") == 0) {
     const char* name = doc["teacher_name"];
     const char* scan_time = doc["scan_time"];
-    
+
     if (name) {
       teacherScanned = true;
       teacherName = String(name);
@@ -538,7 +597,7 @@ void handleCallback() {
       Serial.printf("Teacher scanned: %s at %s\n", teacherName.c_str(), teachingSince.c_str());
     }
   }
-  
+
   server.send(400, "application/json", "{\"error\":\"Invalid payload\"}");
 }
 
@@ -566,9 +625,10 @@ int qrPanelX = 0;
 bool qrOnScreen = false;
 
 bool qrShowable() {
-  if (currentQRToken.length() == 0) return false;
-  if (hasValidToken) return true;
-  return tokenGeneratedAt > 0 && (millis() - tokenGeneratedAt) < (unsigned long)TOKEN_EXPIRY_SECONDS * 1000UL;
+  if (currentState != STATE_CLASS_ACTIVE || currentSchedule.id.length() == 0 ||
+      !scheduleWindowOpen(currentSchedule, currentMinutesOfDay())) return false;
+  if (currentQRToken.length() == 0 || tokenGeneratedAt == 0) return false;
+  return (millis() - tokenGeneratedAt) < (unsigned long)TOKEN_EXPIRY_SECONDS * 1000UL;
 }
 
 String fitText(const String& s, int maxChars) {
@@ -579,7 +639,7 @@ String fitText(const String& s, int maxChars) {
 
 int qrAreaX, qrAreaY;
 int qrAreaW, qrAreaH;
-int *qrUsedPx = nullptr; 
+int *qrUsedPx = nullptr;
 
 void drawEspQRCode(esp_qrcode_handle_t qr) {
   int size = esp_qrcode_get_size(qr);
@@ -587,9 +647,6 @@ void drawEspQRCode(esp_qrcode_handle_t qr) {
 
   int modules = size + quiet * 2;
   int scale = min(qrAreaW, qrAreaH) / modules;
-  
-  // Ensure minimum 5px per module for fast phone camera focus
-  scale = max(scale, 5);
 
   if (scale < 1) return;
 
@@ -703,16 +760,18 @@ void displayFooter() {
 
 void drawQRDynamic() {
   int panelW = SCREEN_WIDTH - qrPanelX - 4;
-  tft.fillRect(qrPanelX, 150, panelW, 85, COLOR_BG);
+  int dynamicY = 132;
+  int dynamicH = SCREEN_HEIGHT - FOOTER_H - dynamicY;
+  tft.fillRect(qrPanelX, dynamicY, panelW, dynamicH, COLOR_BG);
   tft.setTextColor(COLOR_FG);
   tft.setTextSize(1);
-  tft.setCursor(qrPanelX, 150);
+  tft.setCursor(qrPanelX, dynamicY + 4);
   tft.print("Refresh in");
   tft.setTextSize(3);
-  tft.setCursor(qrPanelX, 165);
+  tft.setCursor(qrPanelX, dynamicY + 17);
   tft.print(String(qrCountdown) + "s");
   tft.setTextSize(1);
-  tft.setCursor(qrPanelX, 205);
+  tft.setCursor(qrPanelX, dynamicY + 66);
   tft.print(getCurrentTimeStr());
 }
 
@@ -748,24 +807,32 @@ void displayClassActive() {
 
   if (qrShowable()) {
     int usedPx = 0;
-    if (drawQRCode(currentQRToken, 4, 0, 236, SCREEN_HEIGHT, &usedPx)) {
+    int qrX = 4;
+    int qrY = HEADER_H;
+    int qrW = 236;
+    int qrH = SCREEN_HEIGHT - HEADER_H - FOOTER_H;
+    if (drawQRCode(currentQRToken, qrX, qrY, qrW, qrH, &usedPx)) {
       qrOnScreen = true;
-      qrPanelX = 4 + usedPx + 8;
+      qrPanelX = qrX + usedPx + 8;
       int panelW = SCREEN_WIDTH - qrPanelX - 4;
       int chars = panelW / 6;
       bool isExit = (qrTokenType == "exit");
 
       tft.setTextSize(2);
       tft.setTextColor(isExit ? COLOR_WARN : COLOR_OK);
-      tft.setCursor(qrPanelX, 10);
+      tft.setCursor(qrPanelX, 38);
       tft.print(isExit ? "EXIT" : "ENTRY");
 
       tft.setTextSize(1);
       tft.setTextColor(COLOR_FG);
-      tft.setCursor(qrPanelX, 40);
-      tft.print(fitText(ROOM_CODE, chars));
-      tft.setCursor(qrPanelX, 54);
-      tft.print(fitText(currentSchedule.subject_name, chars));
+      tft.setCursor(qrPanelX, 62);
+      tft.print(fitText("Room: " + ROOM_CODE, chars));
+      tft.setCursor(qrPanelX, 76);
+      tft.print(fitText("Mapel: " + currentSchedule.subject_name, chars));
+      tft.setCursor(qrPanelX, 90);
+      tft.print(fitText("Guru: " + currentSchedule.teacher_name, chars));
+      tft.setCursor(qrPanelX, 104);
+      tft.print(fitText("Kelas: " + currentSchedule.grade_name, chars));
 
       drawQRDynamic();
       return;
@@ -794,7 +861,7 @@ void displayTeaching() {
   tft.setTextSize(2);
   tft.setCursor(8, 100);
   tft.print("Guru:");
-  
+
   tft.setTextSize(2);
   tft.setTextColor(COLOR_OK);
   tft.setCursor(8, 125);
@@ -825,7 +892,7 @@ void displayTeaching() {
   if (elapsed_sec < 0) elapsed_sec += 24 * 3600;  // Handle midnight wrap
   int minutes = elapsed_sec / 60;
   int seconds = elapsed_sec % 60;
-  
+
   tft.setTextColor(COLOR_WARN);
   tft.setTextSize(2);
   tft.setCursor(8, 200);
@@ -837,7 +904,7 @@ void displayTeaching() {
     endHour = currentSchedule.end_time.substring(0, 2).toInt();
     endMin = currentSchedule.end_time.substring(3, 5).toInt();
   }
-  
+
   int currentHour = 0, currentMin = 0;
   if (rtcAvailable) {
     DateTime utc = rtc.now();
@@ -852,11 +919,11 @@ void displayTeaching() {
     currentHour = tm_now->tm_hour;
     currentMin = tm_now->tm_min;
   }
-  
+
   int currentTotalMin = currentHour * 60 + currentMin;
   int endTotalMin = endHour * 60 + endMin;
   int minsUntilEnd = endTotalMin - currentTotalMin;
-  
+
   tft.setTextColor(COLOR_FG);
   tft.setTextSize(1);
   tft.setCursor(8, 220);
@@ -897,8 +964,11 @@ void displayTeacherAbsent() {
 
 void updateDisplay() {
   String sig = String((int)currentState) + "|" + currentQRToken + "|" + qrTokenType + "|" +
-               currentSchedule.id + "|" + nextSchedule.id + "|" + (qrShowable() ? "1" : "0") + "|" +
-               String(teacherScanned ? "1" : "0");
+               currentSchedule.id + "|" + currentSchedule.subject_name + "|" + currentSchedule.teacher_name + "|" +
+               currentSchedule.grade_name + "|" + currentSchedule.start_time + "|" + currentSchedule.end_time + "|" +
+               nextSchedule.id + "|" + nextSchedule.subject_name + "|" + nextSchedule.teacher_name + "|" +
+               nextSchedule.grade_name + "|" + nextSchedule.start_time + "|" + nextSchedule.end_time + "|" +
+               (qrShowable() ? "1" : "0") + "|" + String(teacherScanned ? "1" : "0");
 
   if (sig != lastScreenSig) {
     lastScreenSig = sig;
@@ -927,12 +997,11 @@ void updateDisplay() {
 // ==================== State Machine Logic ====================
 
 void processState() {
-  // Skip token generation if already teaching
-  if (currentState == STATE_TEACHING) return;
+  if (enforceScheduleEnd()) return;
   bool tokenNeeded = false;
   String targetType = "";
   String targetScheduleId = "";
-  
+
   bool tokenExpired = false;
   if (hasValidToken && tokenGeneratedAt > 0) {
     unsigned long elapsed = (millis() - tokenGeneratedAt) / 1000;
@@ -942,9 +1011,9 @@ void processState() {
       Serial.printf("[TOKEN] Expired after %lu seconds, will refresh\n", elapsed);
     }
   }
-  
+
   // NEW: Check if we should switch to TEACHING state
-  if (currentState == STATE_CLASS_ACTIVE && !teacherScanned && qrTokenType == "entry") {
+  if (currentState == STATE_CLASS_ACTIVE && !teacherScanned && qrTokenType != "exit") {
     // Check backend for scan confirmation
     if (checkTeacherScanned()) {
       teacherScanned = true;
@@ -955,15 +1024,15 @@ void processState() {
     }
     // No auto-transition - keep showing QR until teacher actually scans
   }
-  
-  // NEW: Check if we should switch back to CLASS_ACTIVE for EXIT QR
+
+  // Teaching stays locked except for the exit window or schedule end.
   if (currentState == STATE_TEACHING) {
     int endHour = 0, endMin = 0;
     if (currentSchedule.end_time.length() >= 5) {
       endHour = currentSchedule.end_time.substring(0, 2).toInt();
       endMin = currentSchedule.end_time.substring(3, 5).toInt();
     }
-    
+
     int currentHour = 0, currentMin = 0;
     if (rtcAvailable) {
       DateTime utc = rtc.now();
@@ -978,20 +1047,27 @@ void processState() {
       currentHour = tm_now->tm_hour;
       currentMin = tm_now->tm_min;
     }
-    
+
     int currentTotalMin = currentHour * 60 + currentMin;
     int endTotalMin = endHour * 60 + endMin;
     int minsUntilEnd = endTotalMin - currentTotalMin;
-    
-    // Switch to EXIT QR 5 minutes before end
-    if (minsUntilEnd <= 5 && minsUntilEnd > 0) {
+
+    // Switch to EXIT QR 10 minutes before end (business rule: checkout opens H-10).
+    if (minsUntilEnd <= 10 && minsUntilEnd > 0) {
       currentState = STATE_CLASS_ACTIVE;
       hasValidToken = false;  // Force token fetch
       qrTokenType = "exit";
       Serial.printf("[STATE] Switching to EXIT QR (%d min until end)\n", minsUntilEnd);
     }
+    // Switch to CLASS_ENDED after end time
+    else if (minsUntilEnd <= 0) {
+      currentState = STATE_CLASS_ENDED;
+      teacherScanned = false;
+      clearQRToken();
+      return;
+    }
   }
-  
+
   switch (currentState) {
     case STATE_PRE_CLASS:
       // PRE_CLASS bisa berarti 2 hal:
@@ -1013,14 +1089,14 @@ void processState() {
         }
       }
       break;
-      
+
     case STATE_CLASS_ACTIVE: {
       int endHour = 0, endMin = 0;
       if (currentSchedule.end_time.length() >= 5) {
         endHour = currentSchedule.end_time.substring(0, 2).toInt();
         endMin = currentSchedule.end_time.substring(3, 5).toInt();
       }
-      
+
       int currentHour = 0, currentMin = 0;
       if (rtcAvailable) {
         DateTime utc = rtc.now();
@@ -1035,13 +1111,13 @@ void processState() {
         currentHour = tm_now->tm_hour;
         currentMin = tm_now->tm_min;
       }
-      
+
       int currentTotalMin = currentHour * 60 + currentMin;
       int endTotalMin = endHour * 60 + endMin;
       int minsUntilEnd = endTotalMin - currentTotalMin;
-      
-      bool shouldSwitchToExit = (minsUntilEnd <= 5 && minsUntilEnd > 0);
-      
+
+      bool shouldSwitchToExit = (minsUntilEnd <= 10 && minsUntilEnd > 0);
+
       if (!hasValidToken || tokenExpired) {
         if (shouldSwitchToExit) {
           tokenNeeded = true;
@@ -1060,19 +1136,62 @@ void processState() {
       }
       break;
     }
-      
+
     case STATE_TEACHING:
       // Keep tracking duration, EXIT QR will be generated when switching to CLASS_ACTIVE
       break;
-      
+
     case STATE_CLASS_ENDED:
-      hasValidToken = false;
+      clearQRToken();
+      // Transition to IDLE or PRE_CLASS for next schedule
+      if (nextSchedule.id.length() > 0) {
+        int nextHour = 0, nextMin = 0;
+        if (nextSchedule.start_time.length() >= 5) {
+          nextHour = nextSchedule.start_time.substring(0, 2).toInt();
+          nextMin = nextSchedule.start_time.substring(3, 5).toInt();
+        }
+
+        int currentHour = 0, currentMin = 0;
+        if (rtcAvailable) {
+          DateTime utc = rtc.now();
+          time_t utc_epoch = utc.unixtime();
+          time_t wib_epoch = utc_epoch + 25200;
+          struct tm* tm_wib = localtime(&wib_epoch);
+          currentHour = tm_wib->tm_hour;
+          currentMin = tm_wib->tm_min;
+        } else {
+          time_t now = time(nullptr);
+          struct tm* tm_now = localtime(&now);
+          currentHour = tm_now->tm_hour;
+          currentMin = tm_now->tm_min;
+        }
+
+        int currentTotalMin = currentHour * 60 + currentMin;
+        int nextTotalMin = nextHour * 60 + nextMin;
+        int minsUntilNext = nextTotalMin - currentTotalMin;
+
+        // Transition to PRE_CLASS 2 minutes before next schedule
+        if (minsUntilNext <= 2 && minsUntilNext >= 0) {
+          currentState = STATE_PRE_CLASS;
+          Serial.printf("[STATE] Transitioning to PRE_CLASS for next schedule (%d min)\\n", minsUntilNext);
+        }
+        // Otherwise stay in CLASS_ENDED or go IDLE
+        else if (minsUntilNext < 0) {
+          // Next schedule already started, go IDLE
+          currentState = STATE_IDLE;
+          Serial.println("[STATE] Next schedule already started, going IDLE");
+        }
+      } else {
+        // No next schedule, go IDLE
+        currentState = STATE_IDLE;
+        Serial.println("[STATE] No next schedule, going IDLE");
+      }
       break;
-      
+
     case STATE_TEACHER_ABSENT:
-      hasValidToken = false;
+      clearQRToken();
       break;
-      
+
     case STATE_EARLY_REQUEST:
       if (!hasValidToken || tokenExpired) {
         tokenNeeded = true;
@@ -1080,14 +1199,18 @@ void processState() {
         targetScheduleId = currentSchedule.id;
       }
       break;
-      
+
     case STATE_IDLE:
-      hasValidToken = false;
+      clearQRToken();
       break;
   }
-  
-  if (tokenNeeded && targetScheduleId.length() > 0) {
+
+  if (tokenNeeded && targetScheduleId.length() > 0 &&
+      currentMinutesOfDay() >= 0 &&
+      !scheduleHasEnded(currentSchedule, currentMinutesOfDay()) &&
+      !scheduleHasEnded(nextSchedule.id == targetScheduleId ? nextSchedule : currentSchedule, currentMinutesOfDay())) {
     if (fetchAutoToken(targetScheduleId, targetType)) {
+      if (enforceScheduleEnd()) return;
       tokenGeneratedAt = millis();
       Serial.printf("Token fetched: %s for schedule %s\n", targetType.c_str(), targetScheduleId.c_str());
     }
@@ -1098,9 +1221,9 @@ void processState() {
 void setup() {
   Serial.begin(115200);
   Serial.println("\n=== SIPGURU ESP32 ===");
-  
+
   Wire.begin(21, 22);  // I2C pins for Wokwi ESP32
-  
+
   if (rtc.begin()) {
     rtcAvailable = true;
     Serial.println("RTC DS1307 ditemukan!");
@@ -1111,7 +1234,7 @@ void setup() {
     rtcAvailable = false;
     Serial.println("RTC DS1307 tidak ditemukan!");
   }
-  
+
   tft.begin();
   tft.setRotation(1);
   tft.fillScreen(COLOR_BG);
@@ -1121,18 +1244,18 @@ void setup() {
   tft.println("SIPGURU");
   tft.setCursor(10, 35);
   tft.println("Booting...");
-  
+
   connectWiFi();
   syncNTP();
   registerDevice();
   setupCallbackServer();
-  
+
   Serial.println("Fetching initial state...");
   if (fetchRoomState()) {
     processState();
   }
   updateDisplay();
-  
+
   lastPollTime = millis();
   Serial.println("Setup complete!");
   Serial.println("Device IP: " + WiFi.localIP().toString());
@@ -1151,37 +1274,40 @@ bool shouldForcePreClass = false;
 
 void loop() {
   server.handleClient();
+  enforceScheduleEnd();
   yield();
-  
+
   unsigned long now = millis();
   lastSuccessfulLoop = now;
-  
+
   checkTimeBasedTransition();
-  
-  if (shouldForceClassActive) {
+
+  if (shouldForceClassActive && scheduleWindowOpen(nextSchedule, currentMinutesOfDay())) {
     shouldForceClassActive = false;
     Serial.println("[TRANSITION] Forcing CLASS_ACTIVE via flag");
     currentState = STATE_CLASS_ACTIVE;
     currentSchedule = nextSchedule;
     currentSchedule.id = nextSchedule.id;
-    hasValidToken = false;
+    teacherScanned = false;
+    clearQRToken();
   }
-  
-  if (shouldForcePreClass) {
+
+  if (shouldForcePreClass && !scheduleHasEnded(nextSchedule, currentMinutesOfDay())) {
     shouldForcePreClass = false;
     Serial.println("[TRANSITION] Forcing PRE_CLASS via flag");
     currentState = STATE_PRE_CLASS;
     currentSchedule = nextSchedule;
     currentSchedule.id = nextSchedule.id;
-    hasValidToken = false;
+    teacherScanned = false;
+    clearQRToken();
   }
-  
+
   if (now - lastPollTime >= 5000) {
     lastPollTime = now;
-    
+
     if (WiFi.status() == WL_CONNECTED) {
       Serial.println("Polling room state...");
-      
+
       if (fetchRoomState()) {
         processState();
       } else {
@@ -1193,14 +1319,18 @@ void loop() {
     }
     yield();
   }
-  
+
+  enforceScheduleEnd();
+
   if (!hasValidToken && currentSchedule.id.length() > 0) {
     if (currentState == STATE_PRE_CLASS || currentState == STATE_CLASS_ACTIVE) {
       Serial.println("[LOOP] Fetching token for current state...");
       processState();
     }
   }
-  
+
+  if (currentState == STATE_TEACHING) processState();
+
   if (now - lastDisplayUpdate >= DISPLAY_UPDATE_INTERVAL) {
     lastDisplayUpdate = now;
 
@@ -1214,53 +1344,26 @@ void loop() {
 
     updateDisplay();
   }
-  
+
   yield();
   delay(50);
 }
 
 void checkTimeBasedTransition() {
-  if (currentState != STATE_IDLE || nextSchedule.id.length() == 0) return;
-  
-  int nextHour = 0, nextMin = 0;
-  if (nextSchedule.start_time.length() >= 5) {
-    nextHour = nextSchedule.start_time.substring(0, 2).toInt();
-    nextMin = nextSchedule.start_time.substring(3, 5).toInt();
-  }
-  
-  int currentHour = 0, currentMin = 0;
-  bool timeValid = false;
-  if (rtcAvailable) {
-    DateTime utc = rtc.now();
-    time_t utc_epoch = utc.unixtime();
-    time_t wib_epoch = utc_epoch + 25200;
-    struct tm* tm_wib = localtime(&wib_epoch);
-    currentHour = tm_wib->tm_hour;
-    currentMin = tm_wib->tm_min;
-    timeValid = true;
-  } else {
-    time_t now = time(nullptr);
-    if (now > 1000000000) {
-      struct tm* tm_now = localtime(&now);
-      currentHour = tm_now->tm_hour;
-      currentMin = tm_now->tm_min;
-      timeValid = true;
-    }
-  }
-  
-  if (timeValid) {
-    int currentTotalMin = currentHour * 60 + currentMin;
-    int nextTotalMin = nextHour * 60 + nextMin;
-    
-    if (currentTotalMin >= nextTotalMin) {
-      Serial.printf("[INSTANT] Time %02d:%02d >= %02d:%02d, flagging CLASS_ACTIVE\n", 
-                    currentHour, currentMin, nextHour, nextMin);
-      shouldForceClassActive = true;
-    }
-    else if (currentTotalMin >= nextTotalMin - 2) {
-      Serial.printf("[INSTANT] Time %02d:%02d near %02d:%02d, flagging PRE_CLASS\n", 
-                    currentHour, currentMin, nextHour, nextMin);
-      shouldForcePreClass = true;
-    }
+  shouldForceClassActive = false;
+  shouldForcePreClass = false;
+  enforceScheduleEnd();
+  if ((currentState != STATE_IDLE && currentState != STATE_CLASS_ENDED) ||
+      nextSchedule.id.length() == 0 || nextSchedule.id == currentSchedule.id) return;
+
+  int nowMinutes = currentMinutesOfDay();
+  int startMinutes = timeStringToMinutes(nextSchedule.start_time);
+  int endMinutes = timeStringToMinutes(nextSchedule.end_time);
+  if (nowMinutes < 0 || startMinutes < 0 || endMinutes <= startMinutes) return;
+
+  if (scheduleWindowOpen(nextSchedule, nowMinutes)) {
+    shouldForceClassActive = true;
+  } else if (nowMinutes >= startMinutes - 2 && nowMinutes < startMinutes) {
+    shouldForcePreClass = true;
   }
 }
