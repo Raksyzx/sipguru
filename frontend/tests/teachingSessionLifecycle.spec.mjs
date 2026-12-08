@@ -36,7 +36,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-async function dashboard(t, bodies, time = cutoff) {
+async function dashboard(t, bodies, time = cutoff, checkoutResponses = []) {
   const context = await browser.newContext({ timezoneId: "Asia/Jakarta" });
   t.after(() => context.close());
   const page = await context.newPage();
@@ -59,7 +59,9 @@ async function dashboard(t, bodies, time = cutoff) {
     }
     if (pathname.endsWith("/attendance/checkout")) {
       const body = route.request().postDataJSON();
+      const index = state.checkouts.length;
       state.checkouts.push(body);
+      if (checkoutResponses[index]) return route.fulfill(await checkoutResponses[index]);
       return route.fulfill({ status: 200, json: {
         ...session(body.attendance_log_id), checkout_time: cutoff,
         duration_minutes: 50, teaching_duration_minutes: 50, success: true, message: "OK",
@@ -126,6 +128,74 @@ test("completed API sessions stay hidden", async (t) => {
   const { page } = await dashboard(t, [response([completed])]);
   await settled(page);
   assert.equal(await row(page, "completed").count(), 0);
+});
+
+test("only the selected checkout button shows saving while the request is pending", async (t) => {
+  const first = session("checkout-first");
+  const second = session("checkout-second", { schedule_id: "schedule-2", subject_name: "Jaringan" });
+  const pending = deferred();
+  const { page, state } = await dashboard(t, [response([first, second])], cutoff, [pending.promise]);
+  t.after(() => pending.resolve({ status: 200, json: {
+    ...first, checkout_time: cutoff, duration_minutes: 50, teaching_duration_minutes: 50,
+  } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const firstButton = row(page, first.attendance_log_id).getByRole("button");
+  const secondButton = row(page, second.attendance_log_id).getByRole("button");
+  await firstButton.click();
+  await until(() => state.checkouts.length === 1);
+  await page.waitForFunction(() => document.querySelector('[data-teaching-session="checkout-first"] button')?.getAttribute("aria-busy") === "true");
+  assert.equal(await firstButton.textContent(), "Menyimpan…");
+  assert.equal(await firstButton.isDisabled(), true);
+  assert.equal(await secondButton.textContent(), "Keluar", "another row must not claim to be saving");
+  assert.equal(await secondButton.getAttribute("aria-busy"), "false");
+  assert.equal(await secondButton.isDisabled(), true, "keep the existing one-at-a-time checkout guard visible");
+  await firstButton.evaluate((button) => button.click());
+  await secondButton.evaluate((button) => button.click());
+  assert.equal(state.checkouts.length, 1, "blocked clicks must not submit extra checkouts");
+  pending.resolve({ status: 200, json: {
+    ...first, checkout_time: cutoff, duration_minutes: 50, teaching_duration_minutes: 50,
+  } });
+  await row(page, first.attendance_log_id).waitFor({ state: "detached" });
+  await page.waitForFunction(() => !document.querySelector('[data-teaching-session="checkout-second"] button')?.disabled);
+  assert.equal(await secondButton.textContent(), "Keluar");
+  assert.equal(await secondButton.getAttribute("aria-busy"), "false");
+  await secondButton.click();
+  await row(page, second.attendance_log_id).waitFor({ state: "detached" });
+  assert.deepEqual(state.checkouts, [
+    { attendance_log_id: first.attendance_log_id, schedule_id: first.schedule_id },
+    { attendance_log_id: second.attendance_log_id, schedule_id: second.schedule_id },
+  ]);
+});
+
+test("failed checkout resets the selected button and permits retry without changing other sessions", async (t) => {
+  const first = session("failure-first");
+  const second = session("failure-second", { schedule_id: "schedule-2", subject_name: "Jaringan" });
+  const pending = deferred();
+  const { page, state } = await dashboard(t, [response([first, second])], cutoff, [pending.promise]);
+  t.after(() => pending.resolve({ status: 500, json: { detail: "Checkout gagal untuk pengujian" } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const firstButton = row(page, first.attendance_log_id).getByRole("button");
+  const secondButton = row(page, second.attendance_log_id).getByRole("button");
+  await firstButton.click();
+  await until(() => state.checkouts.length === 1);
+  await page.waitForFunction(() => document.querySelector('[data-teaching-session="failure-first"] button')?.getAttribute("aria-busy") === "true");
+  assert.equal(await firstButton.textContent(), "Menyimpan…");
+  assert.equal(await secondButton.textContent(), "Keluar");
+  assert.equal(await secondButton.getAttribute("aria-busy"), "false");
+  pending.resolve({ status: 500, json: { detail: "Checkout gagal untuk pengujian" } });
+  await page.getByRole("alert").filter({ hasText: "Checkout gagal untuk pengujian" }).waitFor();
+  assert.equal(await firstButton.textContent(), "Keluar");
+  assert.equal(await firstButton.getAttribute("aria-busy"), "false");
+  assert.equal(await firstButton.isEnabled(), true);
+  assert.equal(await secondButton.isEnabled(), true);
+  assert.equal(await page.locator("[data-teaching-session]").count(), 2);
+  await firstButton.click();
+  await row(page, first.attendance_log_id).waitFor({ state: "detached" });
+  assert.equal(await row(page, second.attendance_log_id).count(), 1);
+  assert.deepEqual(state.checkouts, [
+    { attendance_log_id: first.attendance_log_id, schedule_id: first.schedule_id },
+    { attendance_log_id: first.attendance_log_id, schedule_id: first.schedule_id },
+  ]);
 });
 
 test("checkout disabled at H-10 minus one second and enabled exactly H-10", async (t) => {

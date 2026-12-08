@@ -11,10 +11,11 @@ interface Props {
   session: TeachingSession;
   now: number;
   busy: boolean;
+  disabled?: boolean;
   onCheckout: (session: TeachingSession) => void;
 }
 
-export function TeachingSessionRow({ session, now, busy, onCheckout }: Props) {
+export function TeachingSessionRow({ session, now, busy, disabled = false, onCheckout }: Props) {
   const hintId = useId();
   const completed = session.checkout_time !== null;
   const available = Date.parse(session.checkout_available_at);
@@ -41,7 +42,7 @@ export function TeachingSessionRow({ session, now, busy, onCheckout }: Props) {
       ) : (
         <button
           type="button"
-          disabled={!canCheckout || busy}
+          disabled={!canCheckout || busy || disabled}
           aria-busy={busy}
           aria-describedby={hintId}
           aria-label={`Keluar dari ${session.grade_name} - ${session.subject_name}`}

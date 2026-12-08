@@ -506,7 +506,7 @@ const TeacherDashboard = () => {
               </div>
             )}
             {teachingSessions.map(session => (
-              <TeachingSessionRow key={session.attendance_log_id} session={session} now={sessionNow} busy={checkoutLoading !== null} onCheckout={handleCheckout} />
+              <TeachingSessionRow key={session.attendance_log_id} session={session} now={sessionNow} busy={checkoutLoading === session.attendance_log_id} disabled={checkoutLoading !== null} onCheckout={handleCheckout} />
             ))}
             {checkoutMessage && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{checkoutMessage}</p>}
             {checkoutError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{checkoutError}</p>}
