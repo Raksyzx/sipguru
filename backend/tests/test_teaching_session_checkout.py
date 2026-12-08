@@ -501,6 +501,8 @@ def test_checkout_missing_and_authentication(api):
 class QueryRecorder:
     """Replace only the unavoidable external PostgREST transport."""
     def __init__(self, pages):
+        import httpx
+        self.params = httpx.QueryParams()
         self.pages = iter(pages)
         self.calls = []
     def __getattr__(self, name):
@@ -535,9 +537,13 @@ def test_supabase_atomic_owner_and_null_filter(monkeypatch):
 def test_supabase_lists_all_pages_and_day_bounds(monkeypatch):
     adapter, transport = supabase_adapter(monkeypatch, [[{"id": str(i)} for i in range(500)], [{"id": "last"}]])
     assert len(adapter.get_teaching_session_logs("teacher-1", "2026-12-03")) == 501
-    assert ("range", (500, 999), {}) in transport.calls
-    filters = [args[0] for name, args, _ in transport.calls if name == "or_"]
-    assert "checkout_time.is.null" in filters[0]
+    # Uses offset/limit params instead of range header
+    assert ("limit", (500,), {}) in transport.calls
+    assert ("offset", (0,), {}) in transport.calls
+    assert ("offset", (500,), {}) in transport.calls
+    filters = transport.params.get_list("or")
+    assert len(filters) == 1
+    assert filters[0].startswith("(checkout_time.is.null,and(")
     assert "created_at.gte.2026-12-03T00:00:00+07:00" in filters[0]
     assert "checkout_time.lt.2026-12-04T00:00:00+07:00" in filters[0]
     assert ("eq", ("teacher_id", "teacher-1"), {}) in transport.calls

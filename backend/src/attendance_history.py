@@ -80,13 +80,11 @@ def enrich_record(record):
             context = {}
     if not isinstance(context, dict):
         context = {}
-    for field in CATEGORY_FIELDS:
-        record[field] = context.get(field)
+    # Stored snapshots take precedence; flattened records have no context on re-entry.
+    for field in (*CATEGORY_FIELDS, "token_type", "start_time", "end_time"):
+        record[field] = context.get(field) if context else record.get(field)
     record["schedule_id"] = context.get("schedule_id") or record.get("schedule_id")
-    record["token_type"] = context.get("token_type")
     record["lateness_minutes"] = context.get("lateness_minutes", record.get("lateness_minutes")) or 0
-    record["start_time"] = context.get("start_time")
-    record["end_time"] = context.get("end_time")
     record["room_name"] = context.get("room_name") or record.get("room_name") or ""
     # Reports never need the QR credential or device fingerprint.
     for field in ("qr_token", "device_fingerprint", "admin_remarks"):

@@ -558,12 +558,15 @@ class SupabaseClient:
         client = self._get_client()
         logs, offset, size = [], 0, 500
         while True:
-            # PostgREST requires and() for nested grouping within .or_()
-            # Syntax: .or_("field.is.null,and(cond1,cond2),and(cond3,cond4)")
-            result = (client.table("attendance_logs").select("*")
-                      .eq("teacher_id", teacher_id).in_("status", ["on_time", "late"])
-                      .or_(f"checkout_time.is.null,and(created_at.gte.{start},created_at.lt.{end}),and(checkout_time.gte.{start},checkout_time.lt.{end})")
-                      .order("created_at").order("id").range(offset, offset + size - 1).execute())
+            query = (client.table("attendance_logs").select("*")
+                     .eq("teacher_id", teacher_id).in_("status", ["on_time", "late"])
+                     .limit(size).offset(offset))
+            # postgrest-py 0.13 lacks or_(); filter() adds an invalid operator prefix.
+            query.params = query.params.set("or", (
+                f"(checkout_time.is.null,and(created_at.gte.{start},created_at.lt.{end}),"
+                f"and(checkout_time.gte.{start},checkout_time.lt.{end}))"
+            ))
+            result = query.order("created_at,id").execute()
             page = result.data or []
             logs.extend(page)
             if len(page) < size:
