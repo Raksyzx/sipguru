@@ -526,10 +526,14 @@ async def get_room_state(room_code: str):
             break
 
     # Check if this is the next class (within 15 minutes) - find the SOONEST future class
-    # This runs regardless of current_schedule to handle edge cases
+    # Exclude current_schedule from candidates
     next_candidates = []
+    current_schedule_id = current_schedule.get("id") if current_schedule else None
     for schedule in schedules:
         start_time = schedule.get("start_time", "00:00")
+        # Skip if this is the current schedule
+        if current_schedule_id and schedule.get("id") == current_schedule_id:
+            continue
         # FIX: Use today's date
         today = now_wib.date()
         start_dt = datetime.combine(today, datetime.strptime(start_time, "%H:%M").time()).replace(tzinfo=wib_offset)
@@ -538,6 +542,7 @@ async def get_room_state(room_code: str):
             minutes_until = (start_dt - now_wib).total_seconds() / 60
             if minutes_until <= 15:
                 next_candidates.append((minutes_until, schedule))
+                print(f"[QR DEBUG] next_candidate: {schedule.get('grade_name')} {start_time} in {minutes_until:.1f} min")
     
     # Pick the schedule with smallest minutes_until (soonest)
     if next_candidates:
@@ -545,6 +550,8 @@ async def get_room_state(room_code: str):
         next_schedule = next_candidates[0][1]
         if state == "IDLE":
             state = "PRE_CLASS"
+    else:
+        print(f"[QR DEBUG] No next_schedule within 15 min (current={current_schedule_id})")
 
     # DEBUG: Always return debug info in response (remove in production)
     debug_info = {
