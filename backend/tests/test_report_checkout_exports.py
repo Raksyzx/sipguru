@@ -105,11 +105,16 @@ def csv_rows(response):
 
 
 def test_csv_exports_authoritative_scan_and_saved_capped_checkout(api):
-    log_id = entry(api)
+    log_id = entry(api, created_at="2026-12-03T20:00:30+07:00")
+    # clock[0] = 22:15:17, checkin = 20:00:30 -> durasi = 134 menit (2 jam 14 menit)
     receipt = api.client.post("/api/attendance/checkout", json={"attendance_log_id": log_id})
     assert receipt.status_code == 200, receipt.text
     assert receipt.json()["checkout_time"] == "2026-12-03T21:00:00+07:00"
-    assert receipt.json()["teaching_duration_minutes"] == 59
+    assert receipt.json()["duration_minutes"] == 134  # 22:15 - 20:00 = 134 menit
+    # Verifikasi checkout_clicked_at tersimpan
+    with sqlite3.connect(api.db.db_path) as conn:
+        row = conn.execute("SELECT checkout_clicked_at FROM attendance_logs WHERE id = ?", (log_id,)).fetchone()
+    assert row[0] == "2026-12-03T22:15:17+07:00"  # Waktu klik = clock[0] saat checkout
     api.clock[0] += timedelta(days=2)
 
     response = download(api, "csv")
@@ -123,7 +128,7 @@ def test_csv_exports_authoritative_scan_and_saved_capped_checkout(api):
     assert rows[1] == [
         "2026-12-03", "20:00:30", "001-teacher-1", "Guru Laporan",
         "Rekayasa Perangkat Lunak", "X RPL", "Matematika", "Lab Snapshot",
-        "on_time", "0", "2026-12-03 21:00:00", "59",
+        "on_time", "0", "2026-12-03 21:00:00", "134",
     ]
     assert len(rows) == 2
 

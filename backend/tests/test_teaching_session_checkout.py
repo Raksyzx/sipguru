@@ -132,18 +132,18 @@ class TestCheckoutTiming:
         assert response.json()["duration_minutes"] == 59
 
     def test_checkout_after_end_accepted(self, api):
-        """Checkout after end time (21:15) should be accepted, but duration capped at end_time."""
+        """Checkout after end time (21:15) should be accepted, duration = actual click time - checkin."""
         client, db, clock, _ = api
         schedule(db)
         entry(db)
         clock[0] = datetime(2026, 12, 3, 21, 15, tzinfo=WIB)
         response = client.post("/attendance/checkout", json={"attendance_log_id": "entry-1"})
         assert response.status_code == 200, response.text
-        # Duration capped at end_time (21:00 - 20:00 = 59 menit), bukan 21:15 - 20:00 = 74 menit
-        assert response.json()["duration_minutes"] == 59
+        # Durasi = waktu klik aktual - waktu masuk (21:15 - 20:00 = 74 menit)
+        assert response.json()["duration_minutes"] == 74
 
     def test_checkout_after_midnight_accepted(self, api):
-        """Checkout after midnight (next day 00:30) for evening class should be accepted, duration capped at end_time."""
+        """Checkout after midnight (next day 00:30) for evening class should be accepted, duration = actual click time - checkin."""
         client, db, clock, _ = api
         schedule(db, end_time="23:30")
         entry(db, created_at="2026-12-03T22:00:30+07:00",
@@ -153,8 +153,8 @@ class TestCheckoutTiming:
         clock[0] = datetime(2026, 12, 4, 0, 30, tzinfo=WIB)
         response = client.post("/attendance/checkout", json={"attendance_log_id": "entry-1"})
         assert response.status_code == 200, response.text
-        # Duration capped at end_time (23:30 - 22:00 = 89 menit), bukan 00:30 - 22:00 = 149 menit
-        assert response.json()["duration_minutes"] == 89
+        # Durasi = waktu klik aktual - waktu masuk (00:30 - 22:00 = 149 menit)
+        assert response.json()["duration_minutes"] == 149
 
 
 class TestOwnerValidation:

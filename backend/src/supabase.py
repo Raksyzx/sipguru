@@ -598,15 +598,19 @@ class SupabaseClient:
 
     @log_query_time
     def update_attendance_checkout(
-        self, log_id: str, teacher_id: str, checkout_time: str, teaching_duration_minutes: int
+        self, log_id: str, teacher_id: str, checkout_time: str, teaching_duration_minutes: int,
+        checkout_clicked_at: str = None
     ) -> bool:
         """Set the first checkout only, scoped to its authenticated owner."""
         client = self._get_client()
         # Use optimistic concurrency: only update if checkout_time is null
-        result = client.table("attendance_logs").update({
+        update_data = {
             "checkout_time": checkout_time,
             "teaching_duration_minutes": teaching_duration_minutes,
-        }).eq("id", log_id).eq("teacher_id", teacher_id).is_("checkout_time", "null").execute()
+        }
+        if checkout_clicked_at:
+            update_data["checkout_clicked_at"] = checkout_clicked_at
+        result = client.table("attendance_logs").update(update_data).eq("id", log_id).eq("teacher_id", teacher_id).is_("checkout_time", "null").execute()
         return bool(result.data)
 
     @log_query_time

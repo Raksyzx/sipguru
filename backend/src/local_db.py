@@ -253,6 +253,8 @@ class LocalDBClient:
             cursor.execute("ALTER TABLE attendance_logs ADD COLUMN checkout_time TEXT")
         if "teaching_duration_minutes" not in columns:
             cursor.execute("ALTER TABLE attendance_logs ADD COLUMN teaching_duration_minutes INTEGER")
+        if "checkout_clicked_at" not in columns:
+            cursor.execute("ALTER TABLE attendance_logs ADD COLUMN checkout_clicked_at TEXT")
         cursor.execute("""CREATE INDEX IF NOT EXISTS idx_attendance_checkout
                           ON attendance_logs(teacher_id, created_at) WHERE checkout_time IS NULL""")
 
@@ -741,16 +743,24 @@ class LocalDBClient:
             conn.close()
 
     def update_attendance_checkout(
-        self, log_id: str, teacher_id: str, checkout_time: str, teaching_duration_minutes: int
+        self, log_id: str, teacher_id: str, checkout_time: str, teaching_duration_minutes: int,
+        checkout_clicked_at: str = None
     ) -> bool:
         """Atomic compare-and-set update for checkout."""
         conn = self._get_connection()
         try:
-            cursor = conn.execute("""
-                UPDATE attendance_logs
-                SET checkout_time = ?, teaching_duration_minutes = ?
-                WHERE id = ? AND teacher_id = ? AND checkout_time IS NULL
-            """, (checkout_time, teaching_duration_minutes, log_id, teacher_id))
+            if checkout_clicked_at:
+                cursor = conn.execute("""
+                    UPDATE attendance_logs
+                    SET checkout_time = ?, teaching_duration_minutes = ?, checkout_clicked_at = ?
+                    WHERE id = ? AND teacher_id = ? AND checkout_time IS NULL
+                """, (checkout_time, teaching_duration_minutes, checkout_clicked_at, log_id, teacher_id))
+            else:
+                cursor = conn.execute("""
+                    UPDATE attendance_logs
+                    SET checkout_time = ?, teaching_duration_minutes = ?
+                    WHERE id = ? AND teacher_id = ? AND checkout_time IS NULL
+                """, (checkout_time, teaching_duration_minutes, log_id, teacher_id))
             conn.commit()
             return cursor.rowcount > 0
         finally:
