@@ -608,9 +608,17 @@ class SupabaseClient:
             "checkout_time": checkout_time,
             "teaching_duration_minutes": teaching_duration_minutes,
         }
+        # Only include checkout_clicked_at if provided (field may not exist in production yet)
         if checkout_clicked_at:
-            update_data["checkout_clicked_at"] = checkout_clicked_at
-        result = client.table("attendance_logs").update(update_data).eq("id", log_id).eq("teacher_id", teacher_id).is_("checkout_time", "null").execute()
+            try:
+                update_data["checkout_clicked_at"] = checkout_clicked_at
+                result = client.table("attendance_logs").update(update_data).eq("id", log_id).eq("teacher_id", teacher_id).is_("checkout_time", "null").execute()
+            except Exception as e:
+                # Fallback: field checkout_clicked_at belum ada di production, coba tanpa field tersebut
+                update_data.pop("checkout_clicked_at", None)
+                result = client.table("attendance_logs").update(update_data).eq("id", log_id).eq("teacher_id", teacher_id).is_("checkout_time", "null").execute()
+        else:
+            result = client.table("attendance_logs").update(update_data).eq("id", log_id).eq("teacher_id", teacher_id).is_("checkout_time", "null").execute()
         return bool(result.data)
 
     @log_query_time
