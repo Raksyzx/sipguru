@@ -2539,6 +2539,8 @@ const AdminDashboard = () => {
                             <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-600 dark:text-gray-300 uppercase">Ruangan</th>
                             <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-gray-600 dark:text-gray-300 uppercase">Status</th>
                             <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-gray-600 dark:text-gray-300 uppercase">Keterlambatan</th>
+                            <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-600 dark:text-gray-300 uppercase">Waktu Keluar</th>
+                            <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-600 dark:text-gray-300 uppercase">Durasi Mengajar</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -2570,6 +2572,12 @@ const AdminDashboard = () => {
                               </td>
                               <td className="px-4 py-3 text-sm text-center text-gray-600 dark:text-gray-400">
                                 {session.lateness_minutes > 0 ? `${session.lateness_minutes} mnt` : "-"}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                                {session.checkout_time ? new Date(session.checkout_time).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "-"}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                                {session.checkout_time && session.teaching_duration_minutes != null ? `${session.teaching_duration_minutes} mnt` : "-"}
                               </td>
                             </tr>
                           ))}
