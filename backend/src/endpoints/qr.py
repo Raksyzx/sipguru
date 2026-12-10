@@ -492,8 +492,10 @@ async def get_room_state(room_code: str):
         today = now_wib.date()
         start_dt = datetime.combine(today, datetime.strptime(start_time, "%H:%M").time()).replace(tzinfo=wib_offset)
         end_dt = datetime.combine(today, datetime.strptime(end_time, "%H:%M").time()).replace(tzinfo=wib_offset)
-        # Class activity ends exactly at end_dt; checkout grace must not reopen ENTRY QR.
-        match = start_dt <= now_wib < end_dt
+        
+        # FIX: Class ends 1 minute before end_time to allow smooth transition
+        # This prevents QR from showing for a class that's about to end
+        match = start_dt <= now_wib < (end_dt - timedelta(minutes=1))
 
         if match:
             current_schedule = schedule
